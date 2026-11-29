@@ -473,7 +473,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         local = now.astimezone(self.tz)
         today = local.date().isoformat()
         previous_count = sum(len(v) for v in self.forecast_ledger.values())
-        capture(self.forecast_ledger, result, now, self.tz, '1.7.1',
+        capture(self.forecast_ledger, result, now, self.tz, '1.7.2',
                 self._archive_signature(), self.weather_updated_at)
         result['forecast_ledger_history'], result['forecast_ledger_summary'] = score(
             self.forecast_ledger, self.actuals, today)
@@ -525,7 +525,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
             self.shape_factors, tz=self.tz, today_scale=live_scale,
         )
         result.update({
-            'integration_version': '1.7.1',
+            'integration_version': '1.7.2',
             'weather_updated_at':self.weather_updated_at,
             'weather_status':'stale' if self.weather_error else 'fresh',
             'last_refresh_error':self.weather_error,

@@ -32,6 +32,27 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([SolarYieldEntity(coordinator, entry, *row) for row in SENSORS])
 
 class SolarYieldEntity(CoordinatorEntity, SensorEntity):
+    # Keep large model/graph payloads in live state, not in Recorder history.
+    _unrecorded_attributes = frozenset({
+        "recalculation",
+        "power_archive",
+        "daily_forecast",
+        "daily_actuals",
+        "hourly_forecast",
+        "shape_calibration",
+        "shape_factors_utc",
+        "shape_energy_normalizers",
+        "forecast_baselines",
+        "forecast_ledger_history",
+        "legacy_forecast_history",
+        "forecast_ledger_summary",
+        "power_comparisons",
+        "site_configuration",
+        "points",
+        "daily_errors",
+        "history_import",
+    })
+
     def __init__(self, coordinator, entry, key, label, field, unit, dev_class):
         super().__init__(coordinator)
         self.key = key
@@ -41,7 +62,11 @@ class SolarYieldEntity(CoordinatorEntity, SensorEntity):
         self._attr_translation_key = key
         # A readable fallback is essential if the server language has no
         # integration translation. Never fall back to just the city/device name.
-        self.entity_description = SensorEntityDescription(key=key, name=label)
+        self.entity_description = SensorEntityDescription(
+            key=key, name=label, native_unit_of_measurement=unit,
+            device_class=dev_class,
+            state_class=None if dev_class == SensorDeviceClass.ENUM else SensorStateClass.MEASUREMENT,
+        )
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = dev_class
         self._attr_state_class = None if dev_class == SensorDeviceClass.ENUM else SensorStateClass.MEASUREMENT

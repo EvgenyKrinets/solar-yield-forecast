@@ -13,7 +13,7 @@ from .coordinator import SolarYieldCoordinator
 
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
-FRONTEND_VERSION = "1.7.1"
+FRONTEND_VERSION = "1.7.2"
 PANEL_URL = "solar-yield-forecast"
 PANEL_TAG = "solar-yield-forecast-panel-v1-7-1"
 
