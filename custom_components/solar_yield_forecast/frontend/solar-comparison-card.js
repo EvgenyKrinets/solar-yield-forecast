@@ -211,6 +211,7 @@ class SolarComparisonCard extends HTMLElement {
       pv_entity: 'sensor.total_dc_power',
       forecast_entity: 'sensor.solar_yield_forecast_power_profile_today',
       day_forecast_entity: 'sensor.solar_yield_forecast_today',
+      diagnostic_entity: 'sensor.solar_yield_forecast_model_status',
       energy_entity: 'sensor.daily_pv_generation',
       size: 'wide',
       smooth: true,
@@ -234,7 +235,7 @@ class SolarComparisonCard extends HTMLElement {
       this._date = today;
       this._fetch();
     }
-    if (!previous || previous.language!==hass.language || previous.locale?.language!==hass.locale?.language || [this.config.forecast_entity, this.config.day_forecast_entity].some(id => previous.states[id] !== hass.states[id])) this._render();
+    if (!previous || previous.language!==hass.language || previous.locale?.language!==hass.locale?.language || [this.config.forecast_entity, this.config.day_forecast_entity, this.config.diagnostic_entity].some(id => previous.states[id] !== hass.states[id])) this._render();
   }
   _timeZone(){
     return this.config?.time_zone||this._hass?.states?.[this.config?.day_forecast_entity]?.attributes?.site_configuration?.time_zone||this._hass?.config?.time_zone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
@@ -368,8 +369,10 @@ class SolarComparisonCard extends HTMLElement {
   _render(){
     if(!this._root||!this._hass||this._touching)return;
     const todayForecast=this._hass.states[this.config.day_forecast_entity];
-    const weatherStatus=todayForecast?.attributes?.weather_status;
-    const weatherUpdated=todayForecast?.attributes?.forecast_updated_at;
+    const diagnostics=this._hass.states[this.config.diagnostic_entity]?.attributes;
+    const weatherDetails=todayForecast?.attributes?.weather_status?todayForecast.attributes:diagnostics;
+    const weatherStatus=weatherDetails?.weather_status;
+    const weatherUpdated=weatherDetails?.forecast_updated_at;
     const allDays=todayForecast?.state==='unavailable'&&weatherStatus==='stale'?[]:(todayForecast?.attributes?.daily_forecast||[]);
     const days=allDays.slice(0,this._forecastRange||8);
     const max=Math.max(1,...days.map(d=>Number(d.kwh)||0));
@@ -438,7 +441,7 @@ class SolarComparisonCard extends HTMLElement {
       .language-bar{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:12px;margin-bottom:12px}.language-picker{font:inherit;color:inherit;background:var(--card-background-color,white);border:1px solid var(--divider-color,#ddd);border-radius:8px;min-height:36px;padding:4px 8px}
       .accuracy-controls{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}.accuracy-controls>div{display:flex;border-radius:24px;background:var(--secondary-background-color,#f6f6f6);padding:3px}.accuracy-controls button[aria-pressed=true]{background:#fff0df;color:#e87516;font-weight:600}.accuracy-controls button[aria-pressed=false]{opacity:.7}.accuracy-empty{color:var(--secondary-text-color,#777)}
       .chart-help{margin:20px 0;font-size:12px;line-height:1.7;color:var(--secondary-text-color,#777)}summary{cursor:pointer}table{width:100%;text-align:end;border-collapse:collapse}.yield-summary{direction:inherit}[dir=rtl] .yield-kpi+ .yield-kpi{border-left:0;border-right:1px solid var(--divider-color,#eee)}svg,input[type=date]{direction:ltr}
-      </style><ha-card lang="${this._language()}" dir="${this._language()==='he'?'rtl':'ltr'}"><div class="language-bar"><span class="installed-version" style="margin-inline-end:auto">Версия интеграции: ${esc(todayForecast?.attributes?.integration_version||'—')}</span><label for="solar-language">Язык</label><select id="solar-language" class="language-picker" aria-label="Язык">${[['auto','Авто'],['ru','Русский'],['en','English'],['he','עברית']].map(([k,label])=>'<option value="'+k+'" '+(this._languageChoice()===k?'selected':'')+'>'+label+'</option>').join('')}</select></div><h3 ${this.config.title!=='Солнечные панели'?'data-user-title':''}>${esc(this.config.title)}</h3>
+      </style><ha-card lang="${this._language()}" dir="${this._language()==='he'?'rtl':'ltr'}"><div class="language-bar"><span class="installed-version" style="margin-inline-end:auto">Версия интеграции: ${esc(todayForecast?.attributes?.integration_version||diagnostics?.integration_version||'—')}</span><label for="solar-language">Язык</label><select id="solar-language" class="language-picker" aria-label="Язык">${[['auto','Авто'],['ru','Русский'],['en','English'],['he','עברית']].map(([k,label])=>'<option value="'+k+'" '+(this._languageChoice()===k?'selected':'')+'>'+label+'</option>').join('')}</select></div><h3 ${this.config.title!=='Солнечные панели'?'data-user-title':''}>${esc(this.config.title)}</h3>
       <div class="periods">${[['day','День'],['week','Неделя'],['month','Месяц'],['year','Год'],['range','Интервал'],['all','Всё время']].map(([key,label])=>`<button data-period="${key}" aria-pressed="${this._period===key}">${label}</button>`).join('')}</div>
       <div class="date-nav"><button data-step="-1" aria-label="Предыдущий период" ${['all','range'].includes(this._period)?'disabled':''}>❮</button><input aria-label="Выбрать дату" type="date" value="${this._selected}"><button data-step="1" aria-label="Следующий период" ${['all','range'].includes(this._period)?'disabled':''}>❯</button></div>
       ${this._period==='range'?'<div class="tools"><label>С <input class="range-start" type="date" value="'+(this._rangeStart||solarShift(this._selected,-29))+'"></label><label>По <input class="range-end" type="date" value="'+(this._rangeEnd||this._selected)+'"></label></div>':''}
@@ -448,7 +451,7 @@ class SolarComparisonCard extends HTMLElement {
       <div class="chart-wrap ${this._view[1]-this._view[0]<24?'zoomed':''}">${this._period==='day'?this._svg():this._energySvg()}<div class="chart-tooltip"></div></div>
       <div class="legend">${['Предыдущий день','PV · факт','Прогноз'].map((label,i)=>`<button ${i===0&&this._period!=='day'?'hidden':''} data-toggle="${i}" aria-pressed="${this._visible[i]}" style="--series:${['#3478f6','#ff9e3d','#16a06a'][i]}"><span class="toggle"></span>${label}</button>`).join('')}<button class="original-toggle" aria-pressed="${!this._hideOriginal}" style="--series:#a855f7"><span class="toggle"></span>Фиксированный прогноз</button></div>
       ${this._period==='day'&&!this._series.some(x=>x.length)&&(this._hideOriginal||!this._originalSeries?.length)?'<div class="empty">Нет данных за выбранную дату</div>':''}
-      ${weatherStatus==='stale'?'<div class="weather-warning" role="status" style="padding:12px;background:var(--warning-color,#ffb300);color:#212121;border-radius:8px">Не удалось обновить погоду: '+esc(todayForecast?.attributes?.last_refresh_error?.message||'причина не указана')+'. '+(todayForecast?.state==='unavailable'?'Срок действия предыдущего прогноза истёк.':'Показан предыдущий прогноз — данные устарели.')+' Последняя загрузка: '+esc(weatherUpdated||'—')+'</div>':''}
+      ${['stale','unavailable'].includes(weatherStatus)?'<div class="weather-warning" role="status" style="padding:12px;background:var(--warning-color,#ffb300);color:#212121;border-radius:8px">Не удалось обновить погоду: '+esc(weatherDetails?.last_refresh_error?.message||'причина не указана')+'. '+(weatherStatus==='unavailable'?'':todayForecast?.state==='unavailable'?'Срок действия предыдущего прогноза истёк.':'Показан предыдущий прогноз — данные устарели.')+' Последняя загрузка: '+esc(weatherUpdated||'—')+'</div>':''}
       ${this._loading?'<div class="small">Загрузка истории…</div>':''}
       <div class="forecast-head"><h3 class="more">Прогноз выработки на ${this._forecastRange===30?'30':'8'} дней <span class="unit">· кВт·ч</span></h3><div class="forecast-range"><button data-forecast-range="8" aria-pressed="${this._forecastRange!==30}">8 дней</button><button data-forecast-range="30" aria-pressed="${this._forecastRange===30}">Месяц</button></div></div>
       <div class="bars ${this._forecastRange===30?'month':''}">${days.map(d=>`<div role="button" tabindex="0" data-open-day="${esc(d.date)}" class="day ${d.source==='ensemble'?'ensemble':''}" title="${d.source==='ensemble'?'Дальний ансамблевый прогноз — точность ниже':'Основной прогноз погоды'}"><b>${esc(d.kwh)} </b><div class="bar" style="height:${Math.max(2,100*(Number(d.kwh)||0)/max)}px"></div><span>${esc((d.date||'').slice(5))}</span></div>`).join('')}</div>
@@ -641,7 +644,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-7-1';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-7-2';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -651,6 +654,7 @@ function solarPanelCardConfig(config={}) {
     pv_entity:config.pv_entity||'sensor.total_dc_power',
     forecast_entity:config.forecast_entity||'sensor.solar_yield_forecast_power_profile_today',
     day_forecast_entity:config.day_forecast_entity||'sensor.solar_yield_forecast_today',
+    diagnostic_entity:config.diagnostic_entity||'sensor.solar_yield_forecast_model_status',
     energy_entity:config.energy_entity||'sensor.daily_pv_generation',
     time_zone:config.time_zone,
     size:'wide',

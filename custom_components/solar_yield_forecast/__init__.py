@@ -6,16 +6,16 @@ from pathlib import Path
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.http import HomeAssistantView
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN
+from .const import DOMAIN, INTEGRATION_VERSION
 from .coordinator import SolarYieldCoordinator
 
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
-FRONTEND_VERSION = "1.7.2"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-7-1"
+PANEL_TAG = "solar-yield-forecast-panel-v1-7-2"
 
 
 class SolarForecastProfileView(HomeAssistantView):
@@ -47,7 +47,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(FRONTEND_URL, str(filepath), cache_headers=False)]
     )
-    frontend.add_extra_js_url(hass, f"{FRONTEND_URL}?v={FRONTEND_VERSION}")
+    frontend.add_extra_js_url(hass, f"{FRONTEND_URL}?v={INTEGRATION_VERSION}")
     hass.http.register_view(SolarForecastProfileView)
     return True
 
@@ -71,6 +71,9 @@ def _panel_config(hass, entry):
         "day_forecast_entity": entities.get(
             "today", "sensor.solar_yield_forecast_today"
         ),
+        "diagnostic_entity": entities.get(
+            "model_status", "sensor.solar_yield_forecast_model_status"
+        ),
         "recalculate_entity": entities.get(
             "recalculate_model", "button.solar_yield_forecast_recalculate_model"
         ),
@@ -84,7 +87,7 @@ async def _async_register_panel(hass, entry):
         hass,
         webcomponent_name=PANEL_TAG,
         frontend_url_path=PANEL_URL,
-        module_url=f"{FRONTEND_URL}?v={FRONTEND_VERSION}",
+        module_url=f"{FRONTEND_URL}?v={INTEGRATION_VERSION}",
         sidebar_title="Solar Forecast",
         sidebar_icon="mdi:solar-power-variant",
         require_admin=False,
@@ -95,7 +98,13 @@ async def _async_register_panel(hass, entry):
 async def async_setup_entry(hass, entry):
     coordinator = SolarYieldCoordinator(hass, entry)
     await coordinator.async_initialize()
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except ConfigEntryNotReady:
+        # Keep entities and local archive tracking available through bad weather data.
+        # Entity listeners will schedule another coordinator refresh.
+        if coordinator.weather_error is None:
+            raise
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await _async_register_panel(hass, entry)

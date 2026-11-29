@@ -70,11 +70,18 @@ def test_three_clear_days_can_validate_but_two_cannot():
 
 
 def test_fallback_names_and_english_translations_exist_for_every_entity():
+    import ast
     import json
     strings=json.loads((BASE/'strings.json').read_text())
     english=json.loads((BASE/'translations/en.json').read_text())
     assert english['entity'] == strings['entity']
-    assert 'SensorEntityDescription(key=key, name=label)' in (BASE/'sensor.py').read_text()
+    description = next(
+        node for node in ast.walk(ast.parse((BASE/'sensor.py').read_text()))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        and node.func.id == 'SensorEntityDescription'
+    )
+    assert any(keyword.arg == 'name' and ast.unparse(keyword.value) == 'label'
+               for keyword in description.keywords)
 
 
 def test_hourly_reconstruction_preserves_each_hours_energy_and_native_quarters():

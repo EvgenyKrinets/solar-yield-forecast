@@ -33,8 +33,10 @@ def test_sidebar_panel_version_and_dependencies_are_consistent() -> None:
     assert {"frontend", "http", "lovelace", "panel_custom"} <= set(
         manifest["dependencies"]
     )
-    assert _constant(source, "FRONTEND_VERSION") == manifest["version"]
+    constants = (INTEGRATION / "const.py").read_text(encoding="utf-8")
+    assert _constant(constants, "INTEGRATION_VERSION") == manifest["version"]
     panel_tag = _constant(source, "PANEL_TAG")
+    assert panel_tag.endswith("v" + manifest["version"].replace(".", "-"))
     assert re.search(rf"const SOLAR_PANEL_TAG='{re.escape(panel_tag)}';", frontend)
     assert "await panel_custom.async_register_panel(" in source
     assert "frontend.async_remove_panel(hass, PANEL_URL)" in source

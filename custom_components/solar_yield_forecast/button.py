@@ -16,6 +16,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class SolarYieldRecalculateButton(CoordinatorEntity, ButtonEntity):
     """Re-import Recorder history and rebuild the adaptive forecast."""
 
+    _unrecorded_attributes = frozenset({"recalculation", "history_import", "shape_calibration"})
     _attr_has_entity_name = True
     _attr_translation_key = "recalculate_model"
     _attr_icon = "mdi:calculator-variant-outline"

@@ -18,7 +18,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
-from .const import (CONF_PANEL_GROUPS, CONF_TIME_ZONE, DOMAIN, PANEL_GROUPS, API_ARCHIVE, API_ENSEMBLE, API_FORECAST, DEFAULT_DAILY_SENSOR, DEFAULT_DC_SENSOR, TIMEZONE)
+from .const import (CONF_PANEL_GROUPS, CONF_TIME_ZONE, DOMAIN, INTEGRATION_VERSION, PANEL_GROUPS, API_ARCHIVE, API_ENSEMBLE, API_FORECAST, DEFAULT_DAILY_SENSOR, DEFAULT_DC_SENSOR, TIMEZONE)
 from .model import (combine_weather, calibration, daily_shape_normalizers, day_of_hour,
                     forecast_summary, open_meteo_azimuth, merge_quarter_hourly,
                     recent_live_scale, quarter_weather_rows)
@@ -473,7 +473,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         local = now.astimezone(self.tz)
         today = local.date().isoformat()
         previous_count = sum(len(v) for v in self.forecast_ledger.values())
-        capture(self.forecast_ledger, result, now, self.tz, '1.7.2',
+        capture(self.forecast_ledger, result, now, self.tz, INTEGRATION_VERSION,
                 self._archive_signature(), self.weather_updated_at)
         result['forecast_ledger_history'], result['forecast_ledger_summary'] = score(
             self.forecast_ledger, self.actuals, today)
@@ -525,7 +525,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
             self.shape_factors, tz=self.tz, today_scale=live_scale,
         )
         result.update({
-            'integration_version': '1.7.2',
+            'integration_version': INTEGRATION_VERSION,
             'weather_updated_at':self.weather_updated_at,
             'weather_status':'stale' if self.weather_error else 'fresh',
             'last_refresh_error':self.weather_error,
@@ -595,9 +595,13 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
             self.weather_error={'message':detail,'type':type(exc).__name__,
                 'failed_at':datetime.now(timezone.utc).isoformat(),
                 'stage':self._active_update_stage,'requests':getattr(exc,'details',[])}
-            if self.data is not None:
-                self.data={**self.data,'weather_status':'stale',
-                    'last_refresh_error':dict(self.weather_error),'model_status':self._model_status()}
+            self.data = {
+                **(self.data or {}),
+                'weather_status': 'stale' if previous_weather_time else 'unavailable',
+                'last_refresh_error': dict(self.weather_error),
+                'model_status': self._model_status(),
+                'recalculation_status': self.recalculation['status'],
+            }
             raise UpdateFailed(f'Open-Meteo forecast failed: {detail}') from exc
 
     async def _learn_shape(self, now):

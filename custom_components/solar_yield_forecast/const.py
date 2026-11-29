@@ -1,5 +1,6 @@
 """Defaults and configuration keys for Solar Yield Forecast."""
 DOMAIN = "solar_yield_forecast"
+INTEGRATION_VERSION = "1.7.2"
 DEFAULT_LAT = 31.07079
 DEFAULT_LON = 35.03269
 DEFAULT_DAILY_SENSOR = "sensor.daily_pv_generation"

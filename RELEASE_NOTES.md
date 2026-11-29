@@ -1,3 +1,9 @@
+## 1.7.2 · Recorder and startup reliability
+
+- **EN.** Recorder keeps forecast readings and their `kWh` units. Graph and calibration data stay available to the dashboard through live states and the integration archive. If Open‑Meteo is unavailable at startup, the dashboard shows the error and local power recording continues. Update in Marketplace or HACS and restart Home Assistant.
+- **RU.** Recorder сохраняет значения прогноза и единицу `kWh`. Графики и калибровка используют текущие данные и архив интеграции. При сбое Open‑Meteo на старте панель показывает ошибку, а запись фактической мощности продолжается. Обновите интеграцию через Marketplace или HACS и перезапустите Home Assistant.
+- **HE.** Recorder שומר את ערכי התחזית ואת יחידת `kWh`. התרשימים והכיול משתמשים בנתונים העדכניים ובארכיון השילוב. כאשר Open‑Meteo אינו זמין בהפעלה, הלוח מציג את השגיאה ורישום ההספק המקומי נמשך. עדכנו דרך Marketplace או HACS והפעילו מחדש את Home Assistant.
+
 ## 1.7.1 — Версия интеграции и повтор вечернего прогноза
 
 - Убрана версия сохранения из сведений о прогнозе. Техническая история сохранена без изменений.

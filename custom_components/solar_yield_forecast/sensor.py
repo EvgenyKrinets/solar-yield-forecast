@@ -4,7 +4,7 @@ from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, Sen
 from homeassistant.const import UnitOfEnergy, UnitOfPower, PERCENTAGE
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from .const import DOMAIN
+from .const import DOMAIN, INTEGRATION_VERSION
 from .freshness import usable_forecast
 from datetime import datetime,timezone
 
@@ -51,6 +51,7 @@ class SolarYieldEntity(CoordinatorEntity, SensorEntity):
         "points",
         "daily_errors",
         "history_import",
+        "last_refresh_error",
     })
 
     def __init__(self, coordinator, entry, key, label, field, unit, dev_class):
@@ -67,9 +68,6 @@ class SolarYieldEntity(CoordinatorEntity, SensorEntity):
             device_class=dev_class,
             state_class=None if dev_class == SensorDeviceClass.ENUM else SensorStateClass.MEASUREMENT,
         )
-        self._attr_native_unit_of_measurement = unit
-        self._attr_device_class = dev_class
-        self._attr_state_class = None if dev_class == SensorDeviceClass.ENUM else SensorStateClass.MEASUREMENT
         if dev_class == SensorDeviceClass.ENUM:
             self._attr_options = (['idle','running','completed','completed_with_warnings','failed']
                 if key=='recalculation_status' else
@@ -98,7 +96,7 @@ class SolarYieldEntity(CoordinatorEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         values = self.coordinator.data or {}
-        attrs = {'integration_version': values.get('integration_version'),
+        attrs = {'integration_version': INTEGRATION_VERSION,
             'forecast_updated_at':values.get('weather_updated_at') or values.get('updated_at'),
             'weather_status':values.get('weather_status'),
             'last_refresh_error':values.get('last_refresh_error')}
