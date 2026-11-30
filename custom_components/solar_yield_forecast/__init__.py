@@ -15,7 +15,7 @@ from .coordinator import SolarYieldCoordinator
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-7-2"
+PANEL_TAG = "solar-yield-forecast-panel-v1-7-3"
 
 
 class SolarForecastProfileView(HomeAssistantView):

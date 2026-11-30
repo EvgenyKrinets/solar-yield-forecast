@@ -1,3 +1,9 @@
+## 1.7.3 · Seven-day forecast accuracy by default
+
+- **EN.** Original forecast accuracy opens on the last 7 days. The 30-day view is still available in the same panel.
+- **RU.** В блоке точности первоначального прогноза по умолчанию показываются последние 7 дней. Вариант «30 дней» доступен рядом.
+- **HE.** מדד הדיוק של התחזית המקורית נפתח על 7 הימים האחרונים. אפשר לבחור 30 ימים באותו לוח.
+
 ## 1.7.2 · Recorder and startup reliability
 
 - **EN.** Recorder keeps forecast readings and their `kWh` units. Graph and calibration data stay available to the dashboard through live states and the integration archive. If Open‑Meteo is unavailable at startup, the dashboard shows the error and local power recording continues. Update in Marketplace or HACS and restart Home Assistant.

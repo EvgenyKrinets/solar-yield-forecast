@@ -20,6 +20,18 @@ test('accuracy empty state hides inert table and meaningless counters',()=>{
  assert.match(html,/Пока нет завершённых дней/);
  assert.doesNotMatch(html,/<table|data-cohort|WAPE/);
 });
+test('forecast accuracy starts at seven days and still supports thirty',()=>{
+ const render=vm.runInContext(`(days)=>{
+  const day=solarShift(solarDay(new Date(),'UTC'),-1);
+  const attrs={forecast_ledger_history:[{date:day,kind:'day_ahead',completed:true,kwh:80,actual_kwh:70}],forecast_ledger_summary:{day_ahead_7:{wape_percent:10,samples:7},day_ahead_30:{wape_percent:6.2,samples:30}}};
+  const card={_hass:{states:{e:{attributes:attrs}}},config:{day_forecast_entity:'e'},_timeZone:()=>'UTC',_accuracyDays:days};
+  return SolarComparisonCard.prototype._accuracy.call(card,s=>s);
+ }`,ctx);
+ assert.match(render(),/data-accuracy-days="7" aria-pressed="true"/);
+ assert.match(render(),/Дней: 7/);
+ assert.match(render(30),/data-accuracy-days="30" aria-pressed="true"/);
+ assert.match(render(30),/Дней: 30/);
+});
 test('historical originals preserve priority, zero, gaps and explicit cohorts',()=>{
  const attrs={forecast_ledger_history:[{date:'2020-01-01',kind:'morning',kwh:8},{date:'2020-01-01',kind:'day_ahead',kwh:10},{date:'2020-01-02',kind:'day_ahead',kwh:0}],legacy_forecast_history:[{date:'2020-01-01',kind:'legacy',kwh:90}]};
  assert.equal(ctx.solarHistoricalDays(attrs)['2020-01-01'].kwh,10);

@@ -355,7 +355,7 @@ class SolarComparisonCard extends HTMLElement {
   }
   _accuracy(esc){
     const attrs=this._hass.states[this.config.day_forecast_entity]?.attributes||{};
-    const days=this._accuracyDays||30,kind=this._cohort||'day_ahead';
+    const days=this._accuracyDays??7,kind=this._cohort||'day_ahead';
     const today=solarDay(new Date(),this._timeZone()),start=solarShift(today,-days);
     const all=(attrs.forecast_ledger_history||[]).filter(r=>r.completed&&['morning','day_ahead'].includes(r.kind));
     const rows=all.filter(r=>r.kind===kind&&r.date>=start&&r.date<today).reverse();
@@ -644,7 +644,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-7-2';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-7-3';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
