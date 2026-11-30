@@ -1,6 +1,7 @@
 """Solar Yield Forecast: sensors, dashboard card and managed sidebar panel."""
 from __future__ import annotations
 
+from datetime import date as calendar_date, datetime, time, timedelta
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
@@ -15,7 +16,7 @@ from .coordinator import SolarYieldCoordinator
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-7-3"
+PANEL_TAG = "solar-yield-forecast-panel-v1-7-4"
 
 
 class SolarForecastProfileView(HomeAssistantView):
@@ -30,10 +31,24 @@ class SolarForecastProfileView(HomeAssistantView):
         coordinators = list((hass.data.get(DOMAIN) or {}).values())
         if not coordinators:
             return self.json({"date": date, "points": []}, status_code=404)
-        profiles = (coordinators[0].data or {}).get("power_profiles_by_date", {})
-        slots = coordinators[0].forecast_ledger.get(date, {})
-        original = slots.get('day_ahead') or slots.get('morning') or slots.get('late_start')
-        return self.json({"date": date, "points": profiles.get(date, []), 'original': original})
+        try:
+            day = calendar_date.fromisoformat(date)
+            following_day = day + timedelta(days=1)
+        except (ValueError, OverflowError):
+            return self.json({"date": date, "points": []}, status_code=400)
+        coordinator = coordinators[0]
+        profiles = (coordinator.data or {}).get("power_profiles_by_date", {})
+        slots = coordinator.forecast_ledger.get(date, {})
+        original = slots.get("day_ahead") or slots.get("morning") or slots.get("late_start")
+        start = datetime.combine(day, time.min, coordinator.tz)
+        stop = datetime.combine(following_day, time.min, coordinator.tz)
+        return self.json({
+            "date": date,
+            "points": profiles.get(date, []),
+            "original": original,
+            "snapshots": {kind: slots[kind] for kind in ("day_ahead", "morning") if kind in slots},
+            "actual_points": coordinator.power_archive.profile(int(start.timestamp()), int(stop.timestamp())),
+        })
 
 
 async def _async_reload_entry(hass, entry):

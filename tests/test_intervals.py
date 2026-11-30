@@ -135,3 +135,13 @@ def test_today_live_scale_changes_only_remaining_energy_when_actual_exists():
     assert result['today']==12.6
     assert result['power_profile_today'][0]['power_w']==10000
     assert result['current_kw']==8.6
+
+def test_power_archive_profile_keeps_zero_and_omits_partial_intervals():
+    from solar_yield_forecast.power_archive import PowerArchive
+
+    archive = PowerArchive()
+    archive.bins = {0: [1.25, 900], 900: [0.25, 600], 1800: [0, 900], 3600: [1, 900]}
+    assert archive.profile(0, 3600) == [
+        {"time": "1970-01-01T00:07:30+00:00", "power_w": 5000},
+        {"time": "1970-01-01T00:37:30+00:00", "power_w": 0},
+    ]

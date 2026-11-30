@@ -1,3 +1,9 @@
+## 1.7.4 · Compare saved forecasts hour by hour
+
+- **EN.** The day chart shows both saved forecasts and their local issue times. Daily and hourly differences are shown beside the measured yield. The local power archive supplies historical intervals after Recorder purges. Missing intervals remain gaps. Accuracy opens at 7 days and offers 30 days.
+- **RU.** График дня показывает оба сохранённых прогноза и местное время их выпуска. Сравните итог с фактом и откройте отклонения по часам. После очистки Recorder доступные измерения берутся из локального архива. Пропуски остаются пустыми. Точность открывается на 7 днях с переключением на 30.
+- **HE.** גרף היום מציג את שתי התחזיות השמורות ואת זמני הפרסום שלהן בשעון המקומי. אפשר להשוות לייצור בפועל לפי יום ושעה. ארכיון ההספק המקומי זמין גם לאחר מחיקת היסטוריה מ־Recorder. נתונים חסרים נשארים ריקים. תצוגת הדיוק נפתחת על 7 ימים וכוללת אפשרות ל־30 ימים.
+
 ## 1.7.3 · Seven-day forecast accuracy by default
 
 - **EN.** Original forecast accuracy opens on the last 7 days. The 30-day view is still available in the same panel.

@@ -125,7 +125,25 @@ function solarHistoricalDays(attrs, mode='best') {
   }
   return result;
 }
+const SOLAR_SNAPSHOTS = {
+  day_ahead: {label:'Накануне', color:'#a855f7', dash:'7 4'},
+  morning: {label:'Утром', color:'#087f9c', dash:'2 3'},
+  late_start: {label:'Поздний запуск — вне оценки точности', color:'#a855f7', dash:'7 4'},
+};
+const solarPowerPoint = p => p?.power_w != null && Number.isFinite(Date.parse(p.time))
+  && Number.isFinite(Number(p.power_w)) && Number(p.power_w) >= 0;
+
 const SOLAR_TEXT = [
+ ['Текущий пересчёт','Current estimate','חישוב נוכחי'],
+ ['Отклонения по часам','Hourly deviations','סטיות לפי שעה'],
+ ['Локальное время','Local time','זמן מקומי'],
+ ['Отклонения доступны за часы с четырьмя общими 15-минутными интервалами.','Deviations are available for hours with four matching 15-minute intervals.','הסטיות מוצגות לשעות עם ארבעה מקטעים תואמים בני 15 דקות.'],
+ ['Разница в процентах рассчитана от факта.','The percentage difference uses actual yield as the denominator.','ההפרש באחוזים מחושב ביחס לייצור בפועל.'],
+ ['На графике дня сохранённые прогнозы подписаны временем выпуска. Почасовое сравнение учитывает только интервалы с данными.','Saved forecasts on the day chart show their issue times. Hourly comparisons use intervals with available data.','התחזיות השמורות בגרף היומי כוללות את שעות הפרסום. ההשוואה לפי שעה מבוססת על מקטעים עם נתונים.'],
+ ['Интеграл мощности','Integrated power','אינטגרל ההספק'],
+ ['Интервалов мощности с данными','Power intervals with data','מקטעי הספק עם נתונים'],
+ ['Смещение учитывает знак разницы между прогнозом и фактом.','Bias preserves the sign of the difference between forecast and actual.','הטיה שומרת על סימן ההפרש בין התחזית לייצור בפועל.'],
+
  ['Версия интеграции','Integration version','גרסת האינטגרציה'],
  ['Солнечные панели','Solar panels','פאנלים סולאריים'],['Язык','Language','שפה'],['Авто','Auto','אוטומטי'],['Нет доступного прогноза','No forecast available','אין תחזית זמינה'],
  ['Точность первоначального прогноза','Original forecast accuracy','דיוק התחזית המקורית'],
@@ -251,7 +269,6 @@ class SolarComparisonCard extends HTMLElement {
     this._loading = true;
     this._lastFetch = Date.now();
     try {
-      const state = this._hass.states[this.config.pv_entity];
       const tz=this._timeZone();
       const end = new Date(Math.min(Date.now(),solarMidnight(solarShift(this._selected,1),tz)));
       const start = new Date(solarMidnight(solarShift(this._selected,-1),tz));
@@ -272,6 +289,8 @@ class SolarComparisonCard extends HTMLElement {
         const profile=profileResult.value;
         this._forecast = Array.isArray(profile?.points) ? profile.points : [];
         this._original = profile?.original || null;
+        this._snapshots = profile?.snapshots || {};
+        this._archivedPower = profile?.actual_points || [];
       }else errors.push(profileResult.reason);
       this._error=errors.length ? errors.map(e=>e?.message||e?.body?.message||String(e)).join(' · ') : null;
     } catch (e) {
@@ -288,31 +307,37 @@ class SolarComparisonCard extends HTMLElement {
     const dayFmt=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'});
     const today=this._selected;
     const yesterday=solarShift(today,-1);
-    const actual=[[],[]];
     const unit=(this._hass?.states?.[this.config.pv_entity]?.attributes?.unit_of_measurement||'W').toLowerCase();
-    for(const point of solarQuarterHours(this._history||[], unit, this._historyEnd||Date.now())) {
-      const d=new Date(point.time), day=dayFmt.format(d);
-      const idx=day===today?1:(day===yesterday?0:-1);
-      if(idx<0)continue;
-      const parts=f.format(d).split(':').map(Number);
-      actual[idx].push([parts[0]+parts[1]/60+d.getSeconds()/3600,point.power_w]);
+    const power=new Map((this._archivedPower||[]).filter(solarPowerPoint).map(p=>[Date.parse(p.time),Number(p.power_w)]));
+    for(const p of solarQuarterHours(this._history||[],unit,this._historyEnd||Date.now())){
+      power.set(p.time,p.power_w);
     }
+    const localPoint=(time, watts)=>{
+      const d=new Date(time),[hour,minute]=f.format(d).split(':').map(Number);
+      return [hour+minute/60+d.getSeconds()/3600,watts];
+    };
+    const actual=[[],[]];
+    for(const [time,watts] of power){
+      const day=dayFmt.format(new Date(time));
+      if(day===today||day===yesterday)actual[day===today?1:0].push(localPoint(time,watts));
+    }
+    this._measuredPower=power;
+    const toSeries=points=>points.filter(solarPowerPoint)
+      .filter(p=>dayFmt.format(new Date(p.time))===today)
+      .map(p=>localPoint(Date.parse(p.time),Number(p.power_w)))
+      .sort((a,b)=>a[0]-b[0]);
     const dayState=this._hass?.states?.[this.config.day_forecast_entity];
     const expired=dayState?.state==='unavailable'&&dayState?.attributes?.weather_status==='stale';
-    const points=expired?[]:(this._forecast ?? [...(this._hass?.states?.[this.config.forecast_entity]?.attributes?.points||[]),...(this._hass?.states?.[this.config.forecast_entity.replace(/today$/, 'tomorrow')]?.attributes?.points||[])]);
-    const forecast=points.filter(p=>Number.isFinite(Date.parse(p.time)) && dayFmt.format(new Date(p.time))===today && p.power_w!==null).map(p=>{
-      const d=new Date(p.time);
-      const a=f.format(d).split(':').map(Number);
-      return [a[0]+a[1]/60+d.getSeconds()/3600,Number(p.power_w)];
-    }).filter(x=>Number.isFinite(x[0])&&Number.isFinite(x[1]));
-    const series=[actual[0],actual[1],forecast].map((line,i)=>this._visible[i]?line:[]);
-    const original=(this._original?.points||[]).map(p=>{
-      const d=new Date(p.time),a=f.format(d).split(':').map(Number);
-      return [a[0]+a[1]/60,Number(p.power_w)];
-    }).filter(p=>p.every(Number.isFinite));
-    this._originalSeries=original;
+    const liveDay=today>=solarDay(new Date(),tz);
+    const points=expired||!liveDay?[]:(this._forecast ?? [...(this._hass?.states?.[this.config.forecast_entity]?.attributes?.points||[]),...(this._hass?.states?.[this.config.forecast_entity.replace(/today$/, 'tomorrow')]?.attributes?.points||[])]);
+    const series=[...actual,toSeries(points)].map((line,i)=>this._visible[i]?line.sort((a,b)=>a[0]-b[0]):[]);
+    this._originalSeries=this._savedForecasts().flatMap(([kind,snapshot])=>{
+      const line=toSeries(snapshot.points||[]);
+      return line.length?[[kind,line]]:[];
+    });
     this._series=series;
-    const max=Math.max(1000,...series.flat().map(p=>p[1]),...(this._hideOriginal?[]:original.map(p=>p[1])))*1.08;
+    const visibleOriginals=this._hideOriginal?[]:this._originalSeries;
+    const max=Math.max(1000,...series.flat().map(p=>p[1]),...visibleOriginals.flatMap(([,line])=>line.map(p=>p[1])))*1.08;
     const W=Math.max(240,Math.round(this.getBoundingClientRect().width||850)-32),H=this.config?.size==='compact'?260:350,l=52,r=26,t=28,b=40;
     this._plotGeometry={W,H,l,r,t,b};
     const [lo,hi]=this._view;
@@ -339,19 +364,65 @@ class SolarComparisonCard extends HTMLElement {
       const d=solarSmoothPath(line,xx,yy,this.config.smooth!==false);
       svg+='<path class="series-line" data-series="'+['yesterday','today','forecast'][i]+'" d="'+d+'" fill="none" stroke="'+colors[i]+'" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>';
     });
-    if(!this._hideOriginal&&original.length)svg+='<path class="original-line" d="'+solarSmoothPath(original,xx,yy,this.config.smooth!==false)+'" fill="none" stroke="#a855f7" stroke-width="2.5" stroke-dasharray="7 4"><title>Зафиксированный прогноз: '+this._original.kind+'</title></path>';
+    for(const [kind,line] of visibleOriginals){
+      const style=SOLAR_SNAPSHOTS[kind];
+      svg+='<path class="original-line" data-kind="'+kind+'" d="'+solarSmoothPath(line,xx,yy,this.config.smooth!==false)+'" fill="none" stroke="'+style.color+'" stroke-width="2.5" stroke-dasharray="'+style.dash+'"><title>'+style.label+'</title></path>';
+    }
     svg+='</g>';
     svg+='<line class="cursorline" x1="0" y1="'+t+'" x2="0" y2="'+(H-b)+'" stroke="currentColor" stroke-dasharray="4 4" opacity="0"/>';
     svg+='</svg>';
     return solarTranslate(svg,this._language());
   }
+  _savedForecasts(){
+    const snapshots={...this._snapshots};
+    if(this._original?.kind && !snapshots[this._original.kind])snapshots[this._original.kind]=this._original;
+    return Object.keys(SOLAR_SNAPSHOTS).filter(kind=>snapshots[kind]).map(kind=>[kind,snapshots[kind]]);
+  }
   _forecastSummary(esc){
-    const attrs=this._hass.states[this.config.day_forecast_entity]?.attributes||{};
-    const original=this._original;
-    const actual=attrs.daily_actuals?.[this._selected];
-    const current=this._selected===solarDay(new Date(),this._timeZone())?this._hass.states[this.config.day_forecast_entity]?.state:null;
-    const fmt=v=>v!=null&&Number.isFinite(Number(v))?Number(v).toFixed(1)+' кВт·ч':'—';
-    return `<div class="summary yield-summary"><div class="yield-kpi actual-kpi"><span>Выработка · кВт·ч</span><b>${fmt(actual).replace(' кВт·ч','')}</b></div><div class="yield-kpi fixed-kpi"><span>Фиксированный прогноз · кВт·ч</span><b>${fmt(original?.kwh).replace(' кВт·ч','')}</b></div></div>${current!==null?'<div class="live-estimate">Уточнённый итог <b>'+fmt(current)+'</b></div>':''}<details class="snapshot-info"><summary>О прогнозе</summary><p class="small">${original?esc(({day_ahead:'Накануне, после 20:00',morning:'До начала генерации',late_start:'Поздний запуск — вне оценки точности'})[original.kind]||original.kind)+' · '+esc(new Date(original.recorded_at).toLocaleString('ru-RU',{timeZone:this._timeZone()})):'Нет сохранённого первоначального прогноза. Исторический пересчёт не заменяет исходный прогноз.'}</p></details>`;
+    const state=this._hass.states[this.config.day_forecast_entity];
+    const actual=state?.attributes?.daily_actuals?.[this._selected];
+    const today=solarDay(new Date(),this._timeZone());
+    const current=this._selected===today && Number.isFinite(Number(state?.state))?state.state:null;
+    const forecasts=this._savedForecasts();
+    const fmt=v=>v!=null&&Number.isFinite(Number(v))?Number(v).toFixed(1):'—';
+    const signed=v=>(v>0?'+':'')+fmt(v);
+    const issued=new Intl.DateTimeFormat(this._language(),{dateStyle:'short',timeStyle:'short',timeZone:this._timeZone()});
+    const items=forecasts.map(([kind,snapshot])=>{
+      const delta=this._selected<today&&actual!=null&&snapshot.kwh!=null?actual-snapshot.kwh:null;
+      const date=Date.parse(snapshot.recorded_at);
+      const difference=delta===null?'':`<span>Факт − прогноз <bdi>${signed(delta)} кВт·ч${actual>0?' / '+signed(100*delta/actual)+'%':''}</bdi></span>`;
+      return `<div class="yield-kpi fixed-kpi" style="color:${SOLAR_SNAPSHOTS[kind].color}"><span>${SOLAR_SNAPSHOTS[kind].label} · кВт·ч</span><b>${fmt(snapshot.kwh)}</b><time${Number.isFinite(date)?' datetime="'+new Date(date).toISOString()+'"':''}>${Number.isFinite(date)?esc(issued.format(date)):'—'}</time>${difference}</div>`;
+    });
+    return `<div class="summary yield-summary"><div class="yield-kpi actual-kpi"><span>Выработка · кВт·ч</span><b>${fmt(actual)}</b></div>${items.join('')}</div>${current!==null?'<div class="live-estimate">Текущий пересчёт <b>'+fmt(current)+' кВт·ч</b></div>':''}<div class="snapshot-info">${items.length?'Разница в процентах рассчитана от факта.':'Нет сохранённого первоначального прогноза. Исторический пересчёт не заменяет исходный прогноз.'}</div>`;
+  }
+  _hourlyComparison(){
+    const tz=this._timeZone();
+    const start=solarMidnight(this._selected,tz);
+    const end=solarMidnight(solarShift(this._selected,1),tz);
+    const forecasts=this._savedForecasts().map(([kind,snapshot])=>[
+      kind,new Map((snapshot.points||[]).filter(solarPowerPoint).map(p=>[Date.parse(p.time),Number(p.power_w)])),
+    ]);
+    if(!this._measuredPower?.size&&!forecasts.length)return '';
+    const hourLabel=new Intl.DateTimeFormat(this._language(),{timeZone:tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'});
+    const fmt=v=>v==null?'—':(v>0?'+':'')+v.toFixed(2);
+    let count=0,energy=0;
+    const rows=[];
+    for(let hour=start;hour<end;hour+=3600000){
+      const times=[0,1,2,3].map(i=>hour+450000+i*900000);
+      const actual=times.map(t=>this._measuredPower?.get(t));
+      const cohorts=forecasts.map(([,points])=>times.map(t=>points.get(t)));
+      const measured=actual.filter(v=>v!==undefined);
+      count+=measured.length;
+      energy+=measured.reduce((a,b)=>a+b,0)/4000;
+      if(![actual,...cohorts].some(line=>line.some(v=>v>0)))continue;
+      const total=measured.length===4?measured.reduce((a,b)=>a+b,0)/4000:null;
+      const difference=cohorts.map(line=>total!==null&&line.every(v=>v!==undefined)?total-line.reduce((a,b)=>a+b,0)/4000:null);
+      rows.push(`<tr><th scope="row">${hourLabel.format(hour)}</th><td>${total?.toFixed(2)??'—'}</td>${difference.map(v=>'<td><bdi>'+fmt(v)+'</bdi></td>').join('')}</tr>`);
+    }
+    return `<details class="chart-help hourly-comparison"><summary>Отклонения по часам</summary>
+      <p>Интеграл мощности · ${count?energy.toFixed(2)+' кВт·ч':'—'} · Интервалов мощности с данными · ${count}/${(end-start)/900000}</p>
+      <p>Отклонения доступны за часы с четырьмя общими 15-минутными интервалами.</p>
+      ${rows.length?'<div class="hourly-scroll"><table><thead><tr><th>Локальное время</th><th>Факт · кВт·ч</th>'+forecasts.map(([kind])=>'<th>'+SOLAR_SNAPSHOTS[kind].label+'<br>Факт − прогноз · кВт·ч</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>':''}</details>`;
   }
   _accuracy(esc){
     const attrs=this._hass.states[this.config.day_forecast_entity]?.attributes||{};
@@ -363,8 +434,8 @@ class SolarComparisonCard extends HTMLElement {
     const summary=attrs.forecast_ledger_summary?.[kind+'_'+days]||{};
     const fmt=v=>v!=null&&Number.isFinite(Number(v))?Number(v).toFixed(1):'—';
     const controls='<div class="accuracy-controls"><div role="group" aria-label="Интервал">'+[7,30].map(n=>'<button data-accuracy-days="'+n+'" aria-pressed="'+(n===days)+'">'+n+' дней</button>').join('')+'</div><div role="group" aria-label="Прогноз">'+[['day_ahead','Накануне'],['morning','Утром']].map(([k,label])=>'<button data-cohort="'+k+'" aria-pressed="'+(kind===k)+'">'+label+'</button>').join('')+'</div></div>';
-    const table=rows.length?'<p>Ошибка: <b>'+fmt(summary.wape_percent)+'%</b> · Смещение: '+fmt(summary.bias_percent)+'% · Дней: '+(summary.samples||0)+'</p><div style="overflow-x:auto"><table><thead><tr><th>Дата</th><th>Прогноз</th><th>Факт</th><th>Факт − прогноз</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><button data-open-day="'+esc(r.date)+'">'+esc(r.date)+'</button></td><td>'+fmt(r.kwh)+'</td><td>'+fmt(r.actual_kwh)+'</td><td>'+fmt(r.deviation_kwh)+' кВт·ч / '+fmt(r.deviation_percent)+'%</td></tr>').join('')+'</tbody></table></div>':'<p class="accuracy-empty">Нет данных за выбранный период.</p><p class="small">Выберите другой период или время составления прогноза.</p>';
-    return '<section><h3>Точность первоначального прогноза</h3>'+controls+table+'<details class="chart-help"><summary>Как читать показатели</summary><p>Ошибка — сумма абсолютных отклонений, делённая на суммарную фактическую выработку.</p><p>Положительное смещение означает завышенный прогноз.</p><p>Сравниваются только завершённые дни с известным итогом.</p><p>Обновление модели не меняет сохранённые прогнозы.</p></details></section>';
+    const table=rows.length?'<p>Ошибка: <b>'+fmt(summary.wape_percent)+'%</b> · Смещение: '+(summary.bias_percent>0?'+':'')+fmt(summary.bias_percent)+'% · Дней: '+(summary.samples||0)+'</p><div style="overflow-x:auto"><table><thead><tr><th>Дата</th><th>Прогноз</th><th>Факт</th><th>Факт − прогноз</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><button data-open-day="'+esc(r.date)+'">'+esc(r.date)+'</button></td><td>'+fmt(r.kwh)+'</td><td>'+fmt(r.actual_kwh)+'</td><td>'+fmt(r.deviation_kwh)+' кВт·ч / '+fmt(r.deviation_percent)+'%</td></tr>').join('')+'</tbody></table></div>':'<p class="accuracy-empty">Нет данных за выбранный период.</p><p class="small">Выберите другой период или время составления прогноза.</p>';
+    return '<section><h3>Точность первоначального прогноза</h3>'+controls+table+'<details class="chart-help"><summary>Как читать показатели</summary><p>Ошибка — сумма абсолютных отклонений, делённая на суммарную фактическую выработку.</p><p>Смещение учитывает знак разницы между прогнозом и фактом. Положительное смещение означает завышенный прогноз.</p><p>Сравниваются только завершённые дни с известным итогом.</p><p>Обновление модели не меняет сохранённые прогнозы.</p></details></section>';
   }
   _render(){
     if(!this._root||!this._hass||this._touching)return;
@@ -425,9 +496,9 @@ class SolarComparisonCard extends HTMLElement {
       .periods button{padding:10px 20px;min-height:46px;background:var(--secondary-background-color,#f7f7f7);font-size:15px}
       .periods button[aria-pressed=true]{color:#f58220;background:#fff3e7}
       .date-nav{margin:12px 0 22px}.date-nav input{font-size:20px;font-weight:500}.date-nav button{font-size:22px;color:var(--secondary-text-color,#666)}
-      .yield-summary{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:24px 0 12px;text-align:center}
+      .yield-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px;margin:24px 0 12px;text-align:center}
       .yield-kpi{display:flex;flex-direction:column;justify-content:center;gap:8px;min-width:0;padding:0 12px}
-      .yield-kpi+ .yield-kpi{border-left:1px solid var(--divider-color,#eee)}
+      .hourly-scroll{overflow-x:auto}
       .yield-kpi span{font-size:14px;line-height:1.4}.yield-kpi b{font-size:clamp(32px,6vw,58px);line-height:1.2;font-weight:750;letter-spacing:-1px}
       .actual-kpi{color:#f58220}.fixed-kpi{color:#344da1}.live-estimate{text-align:center;font-size:13px;color:var(--secondary-text-color,#777);margin:18px 0}
       .snapshot-info{font-size:12px;color:var(--secondary-text-color,#777);margin-bottom:24px}.snapshot-info .small{margin:8px 0}
@@ -440,7 +511,7 @@ class SolarComparisonCard extends HTMLElement {
       @container(max-width:540px){ha-card{padding:18px 12px}.yield-kpi{padding:0 6px}.yield-kpi span{font-size:12px}.date-nav input{font-size:18px}}
       .language-bar{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:12px;margin-bottom:12px}.language-picker{font:inherit;color:inherit;background:var(--card-background-color,white);border:1px solid var(--divider-color,#ddd);border-radius:8px;min-height:36px;padding:4px 8px}
       .accuracy-controls{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}.accuracy-controls>div{display:flex;border-radius:24px;background:var(--secondary-background-color,#f6f6f6);padding:3px}.accuracy-controls button[aria-pressed=true]{background:#fff0df;color:#e87516;font-weight:600}.accuracy-controls button[aria-pressed=false]{opacity:.7}.accuracy-empty{color:var(--secondary-text-color,#777)}
-      .chart-help{margin:20px 0;font-size:12px;line-height:1.7;color:var(--secondary-text-color,#777)}summary{cursor:pointer}table{width:100%;text-align:end;border-collapse:collapse}.yield-summary{direction:inherit}[dir=rtl] .yield-kpi+ .yield-kpi{border-left:0;border-right:1px solid var(--divider-color,#eee)}svg,input[type=date]{direction:ltr}
+      .chart-help{margin:20px 0;font-size:12px;line-height:1.7;color:var(--secondary-text-color,#777)}summary{cursor:pointer}table{width:100%;text-align:end;border-collapse:collapse}.yield-summary{direction:inherit}svg,input[type=date]{direction:ltr}
       </style><ha-card lang="${this._language()}" dir="${this._language()==='he'?'rtl':'ltr'}"><div class="language-bar"><span class="installed-version" style="margin-inline-end:auto">Версия интеграции: ${esc(todayForecast?.attributes?.integration_version||diagnostics?.integration_version||'—')}</span><label for="solar-language">Язык</label><select id="solar-language" class="language-picker" aria-label="Язык">${[['auto','Авто'],['ru','Русский'],['en','English'],['he','עברית']].map(([k,label])=>'<option value="'+k+'" '+(this._languageChoice()===k?'selected':'')+'>'+label+'</option>').join('')}</select></div><h3 ${this.config.title!=='Солнечные панели'?'data-user-title':''}>${esc(this.config.title)}</h3>
       <div class="periods">${[['day','День'],['week','Неделя'],['month','Месяц'],['year','Год'],['range','Интервал'],['all','Всё время']].map(([key,label])=>`<button data-period="${key}" aria-pressed="${this._period===key}">${label}</button>`).join('')}</div>
       <div class="date-nav"><button data-step="-1" aria-label="Предыдущий период" ${['all','range'].includes(this._period)?'disabled':''}>❮</button><input aria-label="Выбрать дату" type="date" value="${this._selected}"><button data-step="1" aria-label="Следующий период" ${['all','range'].includes(this._period)?'disabled':''}>❯</button></div>
@@ -449,7 +520,8 @@ class SolarComparisonCard extends HTMLElement {
       <div class="tools"><button class="now">Сегодня</button><button class="reset">Сбросить Zoom</button><button class="expand" aria-label="Развернуть график">${this.hasAttribute('expanded')?'Свернуть':'⛶'}</button></div>
       ${this._period==='day'?this._forecastSummary(esc):''}
       <div class="chart-wrap ${this._view[1]-this._view[0]<24?'zoomed':''}">${this._period==='day'?this._svg():this._energySvg()}<div class="chart-tooltip"></div></div>
-      <div class="legend">${['Предыдущий день','PV · факт','Прогноз'].map((label,i)=>`<button ${i===0&&this._period!=='day'?'hidden':''} data-toggle="${i}" aria-pressed="${this._visible[i]}" style="--series:${['#3478f6','#ff9e3d','#16a06a'][i]}"><span class="toggle"></span>${label}</button>`).join('')}<button class="original-toggle" aria-pressed="${!this._hideOriginal}" style="--series:#a855f7"><span class="toggle"></span>Фиксированный прогноз</button></div>
+      <div class="legend">${['Предыдущий день','PV · факт',this._period==='day'?'Текущий пересчёт':'Прогноз'].map((label,i)=>`<button ${i===0&&this._period!=='day'?'hidden':''} data-toggle="${i}" aria-pressed="${this._visible[i]}" style="--series:${['#3478f6','#ff9e3d','#16a06a'][i]}"><span class="toggle"></span>${label}</button>`).join('')}<button class="original-toggle" aria-pressed="${!this._hideOriginal}" style="--series:#a855f7"><span class="toggle"></span>Фиксированный прогноз</button></div>
+      ${this._period==='day'?this._hourlyComparison():''}
       ${this._period==='day'&&!this._series.some(x=>x.length)&&(this._hideOriginal||!this._originalSeries?.length)?'<div class="empty">Нет данных за выбранную дату</div>':''}
       ${['stale','unavailable'].includes(weatherStatus)?'<div class="weather-warning" role="status" style="padding:12px;background:var(--warning-color,#ffb300);color:#212121;border-radius:8px">Не удалось обновить погоду: '+esc(weatherDetails?.last_refresh_error?.message||'причина не указана')+'. '+(weatherStatus==='unavailable'?'':todayForecast?.state==='unavailable'?'Срок действия предыдущего прогноза истёк.':'Показан предыдущий прогноз — данные устарели.')+' Последняя загрузка: '+esc(weatherUpdated||'—')+'</div>':''}
       ${this._loading?'<div class="small">Загрузка истории…</div>':''}
@@ -457,7 +529,7 @@ class SolarComparisonCard extends HTMLElement {
       <div class="bars ${this._forecastRange===30?'month':''}">${days.map(d=>`<div role="button" tabindex="0" data-open-day="${esc(d.date)}" class="day ${d.source==='ensemble'?'ensemble':''}" title="${d.source==='ensemble'?'Дальний ансамблевый прогноз — точность ниже':'Основной прогноз погоды'}"><b>${esc(d.kwh)} </b><div class="bar" style="height:${Math.max(2,100*(Number(d.kwh)||0)/max)}px"></div><span>${esc((d.date||'').slice(5))}</span></div>`).join('')}</div>
       ${!days.length?'<p class="empty">Нет доступного прогноза</p>':''}
       ${this._accuracy(esc)}
-      <details class="chart-help"><summary>Помощь по графику</summary><p>Разведите два пальца для увеличения. Перемещайте увеличенный график пальцем. Двойное нажатие сбрасывает масштаб.</p><p>Мощность усредняется за 15 минут. Короткие пропуски до 10 минут восстанавливаются между соседними измерениями; более длинные остаются пустыми.</p><p>Полосатые столбцы — дальний прогноз с меньшей точностью.</p></details>
+      <details class="chart-help"><summary>Помощь по графику</summary><p>На графике дня сохранённые прогнозы подписаны временем выпуска. Почасовое сравнение учитывает только интервалы с данными.</p><p>Разведите два пальца для увеличения. Перемещайте увеличенный график пальцем. Двойное нажатие сбрасывает масштаб.</p><p>Мощность усредняется за 15 минут. Короткие пропуски до 10 минут восстанавливаются между соседними измерениями; более длинные остаются пустыми.</p><p>Полосатые столбцы — дальний прогноз с меньшей точностью.</p></details>
       ${this._error?'<p class="small">История: '+esc(this._error)+'</p>':''}
       </ha-card>`;
     solarTranslateDOM(template.content,this._language());
@@ -480,13 +552,15 @@ class SolarComparisonCard extends HTMLElement {
           return Math.abs(p[0]-hour)<=0.126?p[1]:null;
         };
         const values=(this._series||[]).map(near);
-        const fixed=this._hideOriginal?null:near(this._originalSeries);
-        if(values.every(v=>v===null)&&fixed===null){tip.style.display='none';if(guide)guide.setAttribute('opacity','0');return;}
+        const fixed=this._hideOriginal?[]:this._originalSeries.map(([kind,line])=>[kind,near(line)]);
+        if(values.every(v=>v===null)&&fixed.every(([,watts])=>watts===null)){tip.style.display='none';if(guide)guide.setAttribute('opacity','0');return;}
         const timeHour=Math.floor(hour),timeMin=Math.floor((hour-timeHour)*4)*15;
-        tip.innerHTML='<b>'+String((timeHour+Math.floor(timeMin/60))%24).padStart(2,'0')+':'+String(timeMin%60).padStart(2,'0')+'</b><div><span aria-hidden="true" style="color:#3478f6">●</span> Предыдущий день: '+(values[0]===null?'—':(values[0]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#e0aa12">●</span> PV (факт): '+(values[1]===null?'—':(values[1]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#16a06a">●</span> Прогноз: '+(values[2]===null?'—':(values[2]/1000).toFixed(2)+' кВт')+'</div>';
+        tip.innerHTML='<b>'+String((timeHour+Math.floor(timeMin/60))%24).padStart(2,'0')+':'+String(timeMin%60).padStart(2,'0')+'</b><div><span aria-hidden="true" style="color:#3478f6">●</span> Предыдущий день: '+(values[0]===null?'—':(values[0]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#e0aa12">●</span> PV (факт): '+(values[1]===null?'—':(values[1]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#16a06a">●</span> Текущий пересчёт: '+(values[2]===null?'—':(values[2]/1000).toFixed(2)+' кВт')+'</div>';
         if(values[1]!==null) tip.innerHTML+='<div>Энергия за 15 мин: '+(values[1]/4000).toFixed(3)+' кВт·ч</div>';
-        if(values[1]!==null && values[2]>0) tip.innerHTML+='<div>Отклонение: '+(100*(values[1]-values[2])/values[2]).toFixed(1)+'%</div>';
-        if(fixed!==null)tip.innerHTML+='<div>Фиксированный прогноз: '+(fixed/1000).toFixed(2)+' кВт</div>';
+        for(const [kind,watts] of fixed){
+          const style=SOLAR_SNAPSHOTS[kind];
+          if(watts!==null)tip.innerHTML+='<div><span aria-hidden="true" style="color:'+style.color+'">●</span> '+style.label+' · '+(watts/1000).toFixed(2)+' кВт</div>';
+        }
         solarTranslateDOM(tip,this._language());
         tip.style.display='block';
         tip.style.left=Math.max(0,Math.min(rect.width-tip.offsetWidth,(ev.clientX-rect.left)+12))+'px';
@@ -500,7 +574,7 @@ class SolarComparisonCard extends HTMLElement {
   }
   _select(day, period=this._period){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day)))return;
-    this._selected=day;this._period=period;this._view=[0,24];this._history=[];this._forecast=null;this._original=null;this._error=null;
+    this._selected=day;this._period=period;this._view=[0,24];this._history=[];this._forecast=null;this._original=null;this._snapshots={};this._archivedPower=[];this._error=null;
     this._request=(this._request||0)+1;this._loading=false;
     this._fetch();this._render();
   }
@@ -644,7 +718,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-7-3';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-7-4';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {

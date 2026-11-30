@@ -1,5 +1,6 @@
 """Compact measured 15-minute history independent of Recorder purge settings."""
-from math import isfinite
+from datetime import datetime, timezone
+from math import isclose, isfinite
 from .shape import power_hours
 
 
@@ -52,6 +53,18 @@ class PowerArchive:
                 # erase a complete interval already saved before a purge.
                 if row[1]>=self.bins.get(int(stamp),[0,0])[1]:
                     self.bins[int(stamp)]=list(row)
+
+    def profile(self, start, stop):
+        """Return means only for fully covered quarters in the requested day."""
+        return [
+            {
+                "time": datetime.fromtimestamp(stamp + 450, timezone.utc).isoformat(),
+                "power_w": row[0] * 4000,
+            }
+            for stamp in range(start, stop, 900)
+            if (row := self.bins.get(stamp)) is not None
+            and isclose(row[1], 900, abs_tol=0.001)
+        ]
 
     def snapshot(self):
         return {'bins':{str(t):r for t,r in sorted(self.bins.items())},

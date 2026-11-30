@@ -182,3 +182,23 @@ test('sidebar application exposes integration settings to administrators',()=>{
  assert.doesNotMatch(source,/class="recalculate action"/);
  assert.doesNotMatch(source,/callService\('button','press'/);
 });
+
+test('hourly deviations keep the two cohorts separate and omit incomplete hours',()=>{
+ const html=vm.runInContext(`(()=>{
+   const Card=SolarComparisonCard,card=new Card();
+   card._selected='2026-11-28';
+   card._timeZone=()=>'UTC';card._language=()=>'en';
+   const start=Date.parse('2026-11-28T10:00:00Z');
+   const times=Array.from({length:8},(_,i)=>start+450000+i*900000);
+   const points=power_w=>times.map(t=>({time:new Date(t).toISOString(),power_w}));
+   card._snapshots={
+     day_ahead:{points:points(8000)},
+     morning:{points:points(3000)},
+   };
+   card._measuredPower=new Map(times.slice(0,7).map(t=>[t,4000]));
+   return card._hourlyComparison();
+ })()`,ctx);
+ assert.match(html,/7\/96/);
+ assert.match(html,/<td>4\.00<\/td><td><bdi>-4\.00<\/bdi><\/td><td><bdi>\+1\.00/);
+ assert.match(html,/<td>—<\/td><td><bdi>—<\/bdi><\/td><td><bdi>—/);
+});
