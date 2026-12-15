@@ -1,0 +1,107 @@
+"""Regression checks for tariff history, DST and read-only imports."""
+
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+import asyncio
+from types import SimpleNamespace
+
+from test_model import BASE
+from solar_yield_forecast.balance import (
+    rates_at,
+    settings,
+    report,
+    aggregate,
+    hourly_changes,
+    TARGETS,
+    RATES,
+)
+
+TZ = ZoneInfo("Asia/Jerusalem")
+
+
+def test_tariffs_are_not_retroactive():
+    options = {"rates": {"2027-01-01": {"price": 0.50}, "2027-08-01": {"price": 0.52}}}
+    assert rates_at(options, "2026-12-31")["price"] == 0.48
+    assert rates_at(options, "2027-07-31")["price"] == 0.50
+    assert rates_at(options, "2027-08-01")["price"] == 0.52
+    assert sum(TARGETS) == 25050 and sum(TARGETS[8:]) == 6636
+    assert settings({})["target12"] == 1141.5
+
+
+def test_missing_predecessor_and_counter_gap_are_not_zero():
+    rows = [
+        {"start": 3600 * i, "sum": v} for i, v in enumerate([2, 3, None, 4, 6, 5, 5])
+    ]
+    assert hourly_changes(rows) == {3600: 1, 14400: 2, 21600: 0}
+
+
+def test_separate_counters_and_dst():
+    for month, day, hours in [(3, 27, 23), (10, 25, 25), (12, 13, 24)]:
+        first = datetime(2026, month, day, tzinfo=TZ)
+        stop = first + timedelta(days=1)
+        opts = dict(grid_export="a", grid_import="b")
+        rows = {
+            k: [
+                dict(start=first.timestamp() + 3600 * i, sum=(i + 1) * n)
+                for i in range(-1, hours)
+            ]
+            for k, n in [("a", 1), ("b", 2)]
+        }
+        item = aggregate(rows, opts, TZ, first, stop)[first.date().isoformat()]
+        assert item["grid_export"] == hours and item["grid_import"] == hours * 2
+        if month == 12:
+            assert item["cheap"] == 16
+        del rows["b"][2]
+        item = aggregate(rows, opts, TZ, first, stop)[first.date().isoformat()]
+        assert item["cheap"] is None and item["grid_export"] == hours
+
+
+def test_existing_site_data_without_meters():
+    actuals = {"2026-09-03": 23.4}
+    ledger = {"2026-09-03": {"morning": {"kwh": 25}}}
+    site = SimpleNamespace(
+        config=dict(latitude=31, longitude=35),
+        tz=TZ,
+        actuals=actuals,
+        forecast_ledger=ledger,
+        groups=[dict(count=2, kwp=1.1, tilt=12, azimuth=45)],
+        data={"daily": [dict(date="2026-09-04", source="weather", kwh=30)]},
+        weather_error=None,
+    )
+    result = asyncio.run(report(site, 2026))
+    assert result["pv"] == {"2026-09-03": 23.4} and result["saved"]["2026-09-03"] == 25
+    assert result["forecast"]["2026-09-04"] == 30 and result["grid"] == {}
+    assert result["groups"] == [[2, 12, 45, 1.1]]
+    assert site.actuals == actuals and site.forecast_ledger == ledger
+
+
+def test_rate_only_edit_keeps_the_coordinator_and_history():
+    import ast
+    from unittest.mock import AsyncMock
+
+    tree = ast.parse((BASE / "__init__.py").read_text())
+    tree.body = [
+        n for n in tree.body if getattr(n, "name", "") == "_async_reload_entry"
+    ]
+    scope = {"DOMAIN": "solar_yield_forecast"}
+    exec(compile(tree, "listener", "exec"), scope)
+    site = SimpleNamespace(
+        config={"daily_sensor": "sensor.pv"}, actuals={"2026-09-01": 12}
+    )
+    reload_entry = AsyncMock()
+    hass = SimpleNamespace(
+        data={scope["DOMAIN"]: {"id": site}},
+        config_entries=SimpleNamespace(async_reload=reload_entry),
+    )
+    entry = SimpleNamespace(
+        entry_id="id",
+        data={"daily_sensor": "sensor.pv"},
+        options={"balance": {"target1": 500}},
+    )
+    asyncio.run(scope["_async_reload_entry"](hass, entry))
+    reload_entry.assert_not_awaited()
+    assert site.config["balance"]["target1"] == 500
+    assert site.actuals == {"2026-09-01": 12}
+    entry.options["daily_sensor"] = "sensor.other"
+    asyncio.run(scope["_async_reload_entry"](hass, entry))
+    reload_entry.assert_awaited_once_with("id")

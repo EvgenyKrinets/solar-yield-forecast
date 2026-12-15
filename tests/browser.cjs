@@ -233,5 +233,40 @@ const fs=require('node:fs');
  assert.equal(await page.locator(panelTag).locator('.settings').getAttribute('title'),'Settings');
  assert.equal(await page.locator(panelTag).locator('.recalculate').count(),0);
  assert.ok(managed.created);assert.ok(Array.isArray(managed.views));assert.equal(managed.views[0].cards.length,1);
+ const balanceHtml=fs.readFileSync('custom_components/solar_yield_forecast/frontend/balance.html','utf8');
+ await page.evaluate(balanceHtml=>{
+   document.querySelectorAll("solar-comparison-card[expanded]").forEach(card=>card.removeAttribute("expanded"));
+   const panel=window.panelFixture;
+   const oldFetch=window.fetch;
+   window.fetch=(url,...args)=>String(url).includes('/balance.html')?Promise.resolve(new Response(balanceHtml)):oldFetch(url,...args);
+   panel.panel={config:{...panel.panel.config,entry_id:'test'}};
+   panel.hass={...panel.hass,language:'ru',callApi:async(method,path)=>{
+     if(!path.includes('/balance/'))return {};
+     return {year:2026,today:'2026-12-15',hour:15,latitude:31,longitude:35,offset:Array(12).fill(2),
+       groups:[[20,30,180,10]],options:{commissioned:'2026-09-01',cost:100000,bat:30000,capacity:40,usable:36,eff:90,wear:.06,limit:10,load:38,annual:0,cap:15,inverter:25,fade:1},
+       rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week1:true}),
+       grid:{},saved:{},forecast:{},pv:{'2026-12-01':50},targets:Array(12).fill(1141.5)};
+   }};
+ },balanceHtml);
+ const app=page.locator(panelTag);
+ await app.locator('.energy').click();
+ const frame=app.frameLocator('iframe');
+ await frame.locator('nav button').first().waitFor({timeout:5000});
+ for(let i=0;i<9;i++){
+   await frame.locator('nav button').nth(i).click();
+   assert.equal(await frame.locator('nav button.on').innerText(),await frame.locator('h1').innerText());
+   assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
+   if(i===2){
+     assert.match(await frame.locator('#bill').innerText(),/351,41/);
+     await frame.locator('.checkbill').first().fill('1500');
+     assert.match(await frame.locator('#bill').innerText(),/523,49/);
+     await frame.locator('.checkbill').first().fill('1000');
+     assert.match(await frame.locator('#bill').innerText(),/14,15/);
+   }
+ }
+ await frame.locator('header select').last().selectOption('2');
+ assert.equal(await frame.locator('html').getAttribute('dir'),'rtl');
+ await frame.locator('header select').last().selectOption('1');
+ assert.equal(await frame.locator('html').getAttribute('dir'),'ltr');
  assert.deepEqual(errors,[]);await browser.close();console.log('Browser: curves, readable fonts, responsive bars, hover, compact, invalid timestamps, refresh failure passed');
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -1,0 +1,624 @@
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Solar Yield Forecast</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,Arial;--bg:#f3f6f9;--ink:#142c40;--mut:#607587;--card:white;--line:#e1e8ed;--a:#008775;--t:#e2f7ef;--gold:#dc8620;--red:#c64e3b}body.dark{--bg:#101c28;--ink:#ecf5fb;--mut:#a0b6c9;--card:#192c3b;--line:#304555;--a:#44dec0;--t:#14473f;--gold:#ffbf58;--red:#ff9380}button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 12px;cursor:pointer}button:hover,select:hover{border-color:var(--a)}button,summary{font-weight:550}aside{position:fixed;inset-block:0;inset-inline-start:0;width:225px;background:#10283b;color:white;display:flex;flex-direction:column;padding:26px 14px;overflow:auto}header,.row,.brand,nav button,.tools,.key{display:flex;align-items:center;gap:10px}.brand{font-size:17px;line-height:1.2;padding:0 8px 30px}.brand svg{color:#ffc157}.brand small,aside small{color:#a5bdcc}small,.mut,footer{font-size:13px;color:var(--mut);line-height:1.55}small{display:block}nav button{width:100%;border:0;background:transparent;color:#bfd2df;padding:13px 14px;margin:3px 0;font-weight:500;gap:14px;white-space:nowrap}nav button:hover{background:#ffffff11}nav button.on{color:white;background:#087f73}aside footer{margin-top:auto;padding:18px 10px 0;color:white;border-top:1px solid #ffffff22}main{margin-inline-start:225px;padding:26px 3%;max-width:1750px}header,.row{justify-content:space-between;flex-wrap:wrap}h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,2.2vw,34px);letter-spacing:-.7px}h2{font-size:18px;letter-spacing:-.3px}h3{font-size:15px}.tools{flex-wrap:wrap;gap:7px}.tools button{display:flex;align-items:center}.pill{font-size:12px;border-radius:30px;background:var(--t);color:var(--a);padding:5px 10px;font-weight:650}.grid,.split,.fields{display:grid;gap:16px;margin-top:19px;grid-template-columns:repeat(4,minmax(0,1fr))}.split{grid-template-columns:minmax(0,2fr) minmax(280px,1fr)}section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0;box-shadow:0 2px 4px #142c4003}.wide{margin-top:18px}.metric strong{overflow-wrap:anywhere;display:block;font-size:clamp(23px,2vw,33px);letter-spacing:-.8px;margin:10px 0 3px;font-variant-numeric:tabular-nums}.metric strong small{display:inline;font-size:13px;font-weight:500;letter-spacing:0}.metric .row{color:var(--mut);font-weight:550;gap:4px}.metric svg{color:var(--a)}.metric:first-child svg{color:var(--gold)}.good{color:var(--a)}.bad{color:var(--red)}.key{flex-wrap:wrap;font-size:12px;color:var(--mut);margin:16px 0 5px;gap:15px}.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-inline-end:5px}.chart text{direction:ltr}.chart{width:100%;height:245px;display:block;overflow:visible;direction:ltr}svg text{fill:var(--mut);font-size:11px}svg [data-i]{cursor:pointer}svg [data-i]:hover{fill:#8293ac22}.ring{width:158px;height:158px;border-radius:50%;display:grid;place-items:center;margin:14px auto}.ring div{background:var(--card);border-radius:50%;height:132px;width:132px;display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:27px;font-weight:700}.pair{padding:9px 0;border-top:1px solid var(--line);color:var(--mut);font-size:13px}.pair b{color:var(--ink)}.scroll{overflow:auto;margin-top:12px}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}th,td{padding:12px 10px;border-bottom:1px solid var(--line);text-align:end}th{font-size:12px;color:var(--mut);font-weight:550;background:var(--bg)}td:first-child,th:first-child{text-align:start}tr[data-m]{cursor:pointer}tbody tr:hover,tr.sel{background:var(--t)}.fields{grid-template-columns:repeat(auto-fit,minmax(178px,1fr))}label{display:flex;flex-direction:column;justify-content:space-between;gap:6px;color:var(--mut);font-size:13px}input{width:100%;color:var(--ink);cursor:text}p,footer{line-height:1.6;margin-top:13px}p{color:var(--mut)}summary{cursor:pointer}button.on,.primary{background:var(--a);color:var(--card)}.note{border-inline-start:4px solid var(--a);padding:12px 16px;background:var(--t);border-radius:8px;margin-top:16px;line-height:1.6}.mini{padding:5px 10px;font-size:13px}.tip{position:fixed;z-index:5;background:#11283d;color:white;pointer-events:none;border-radius:9px;padding:10px;line-height:1.7;box-shadow:0 4px 20px #0002;font-size:13px}
+@media(max-width:1150px){.grid{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}main{padding:20px}.ring{margin:16px auto}}
+@media(max-width:900px){aside{position:static;width:100%;padding:12px;display:block}.brand{padding:0 3px 10px;font-size:16px}.brand small{display:inline;margin-inline-start:5px}.brand svg{height:28px;width:28px}aside footer{display:none}nav{display:flex;overflow:auto;scrollbar-width:none}nav button{width:auto;padding:10px;gap:7px;margin:0}main{margin:0;padding:14px}section{padding:14px}.grid,.split,.fields{gap:10px;margin-top:12px}.metric{padding:12px}.metric strong{font-size:22px}.metric svg{width:17px}.metric .row{font-size:12px}small{font-size:12px}.tools{gap:5px}select,button{padding:8px}.chart{height:225px}.key{gap:8px}h2{font-size:16px}}
+</style>
+<aside><div class=brand id=brand></div><nav></nav></aside><main></main><div class=tip hidden></div>
+<script>
+const $ = s => document.querySelector(s),
+  arr = (n, f) => Array.from({
+    length: n
+  }, (_, i) => f(i)),
+  sum = (a, f = x => x) => a.reduce((s, v) => s + f(v), 0),
+  cl = x => Math.max(0, x),
+  rad = Math.PI / 180;
+const data = /*BALANCE_DATA*/null;
+if (!data) throw Error('Open through Home Assistant');
+const launch = data.options.commissioned || '2000-01-01';
+let L = data.lang,
+  P = 0,
+  M = +data.today.slice(5, 7) - 1,
+  D = 0,
+  Y = data.year,
+  S = 0,
+  dark = data.dark,
+  mode = 0;
+const iso = (m, d) => new Date(Date.UTC(Y, m, d + 1)).toISOString().slice(0, 10);
+const t = s => s.split('|')[L] || s.split('|')[0],
+  N = (x, d = 0) => x.toLocaleString(['ru-RU', 'en-US', 'he-IL'][L], {
+    maximumFractionDigits: d
+  }),
+  cash = x => '₪' + N(x, 2),
+  u = () => t('кВт·ч|kWh|קוט״ש'),
+  en = x => N(x, 1) + ' ' + u(),
+  pct = x => N(x * 100, 1) + '%',
+  months = () => arr(12, i => new Date(Y, i, 1).toLocaleString(['ru', 'en', 'he'][L], {
+    month: 'short'
+  })),
+  days = m => new Date(Y, m + 1, 0).getDate(),
+  names =
+  'Обзор|Overview|סקירה;Выработка|Generation|ייצור;Экспорт|Export|יצוא;Прогноз|Forecast|תחזית;Финансы|Finances|כספים;Батарея|Battery|סוללה;Окупаемость|Payback|החזר השקעה;Оптимизация|Optimization|מיטוב;Настройки|Settings|הגדרות'
+  .split(';');
+const paths = ['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
+  'M3 7h18l-5-5M21 17H3l5 5', 'M3 18h14a5 5 0 1 0-1-10A7 7 0 0 0 3 12a3 3 0 0 0 0 6',
+  'M3 5h16v4M3 5v15h18V9H3m18 4h-6v4h6', 'M2 6h18v12H2zM23 10v4M12 8l-3 4h4l-3 4',
+  'M3 20V4m0 16h18M6 15l5-6 4 3 6-8M16 4h5v5', 'M3 6h5m4 0h9M3 18h10m4 0h4M8 3h4v6H8zM13 15h4v6h-4z',
+  'M12 3a9 9 0 1 1-.01 0M12 8a4 4 0 1 1-.01 0M12 1v3m0 16v3M1 12h3m16 0h3', 'M21 14A9 9 0 0 1 10 3 9.1 9.1 0 1 0 21 14',
+  'M13 2L4 14h7l-1 8 10-13h-8z'
+];
+const icon = (i, z = 20) => '<svg width="' + z + '" height="' + z +
+  '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="' +
+  paths[i] + '"/></svg>';
+const c = {
+  ...data.options,
+  sun: 100,
+  groups: data.groups,
+  norm: data.targets
+};
+
+function rate(h, w, r) {
+  return r['week' + w] && (r.start > r.end ? h >= r.start || h < r.end : h >= r.start && h < r.end)
+}
+let cache = {};
+
+function solar(m, d) {
+  let key = [Y, m, d].join('/');
+  if (cache[key]) return cache[key];
+  let j = (Date.UTC(Y, m, d + 1) - Date.UTC(Y, 0, 0)) / 864e5 + 1,
+    b = data.latitude * rad,
+    a = 23.44 * rad * Math.sin(2 * Math.PI * (j - 81) / 365),
+    cloud = [.64, .67, .72, .76, .81, .85, .85, .84, .81, .78, .71, .63][m],
+    weather = iso(m, d) > data.today ? c.sun / 100 : 1;
+  let points = arr(96, i => {
+    let H = (i / 4 + .125 - (12 + data.offset[m] - data.longitude / 15)) * 15 * rad,
+      z = Math.sin(b) * Math.sin(a) + Math.cos(b) * Math.cos(a) * Math.cos(H),
+      east = -Math.cos(a) * Math.sin(H),
+      north = Math.cos(b) * Math.sin(a) - Math.sin(b) * Math.cos(a) * Math.cos(H);
+    let g = c.groups.map(([n, tilt, az, kwp]) => {
+      let q = tilt * rad,
+        r = az * rad,
+        inc = z * Math.cos(q) + Math.sin(q) * (east * Math.sin(r) + north * Math.cos(r));
+      return z <= 0 ? 0 : kwp * cloud * .85 * (.84 * cl(inc) * Math.min(1, z * 4) + .16 * z * (1 + Math.cos(q)) / 2)
+    });
+    let ref = Math.min(c.inverter, sum(g)),
+      pv = Math.min(c.inverter, sum(g) * weather);
+    return {
+      ref,
+      pv,
+      g: g.map(x => x * pv / (sum(g) || 1))
+    }
+  });
+  const keyDay = iso(m, d),
+    target = keyDay < data.today ? data.pv[keyDay] : data.forecast[keyDay];
+  const energy = sum(points, x => x.pv) / 4;
+  if (Number.isFinite(target) && energy > 0)
+    for (const x of points) {
+      const scale = Math.min(target * weather / energy, c.inverter / (x.pv || 1));
+      x.pv *= scale;
+      x.g = x.g.map(g => g * scale)
+    }
+  return cache[key] = points;
+}
+
+function total(rows) {
+  let o = {};
+  for (let k in rows[0])
+    if (typeof rows[0][k] === 'number') o[k] = sum(rows, x => x[k]);
+  return o
+}
+
+function settle(exp, norm, r = c) {
+  const regular = Math.min(exp, norm),
+    extra = cl(exp - norm),
+    missing = cl(norm - exp),
+    fine = missing * r.fine,
+    basePay = exp * r.price,
+    urbanPay = regular * r.bonus;
+  return {
+    norm,
+    regular,
+    extra,
+    missing,
+    fine,
+    basePay,
+    urbanPay,
+    sale: basePay + urbanPay
+  }
+}
+
+function sim(m, s = 0) {
+  let r = data.rates[m],
+    soc = 0,
+    w = Math.sqrt(c.eff / 100),
+    max = s === 1 ? 0 : c.usable,
+    limit = s === 3 ? c.inverter : Math.min(c.cap, c.inverter),
+    groups = c.groups.map(() => 0),
+    detail = [],
+    norm = c.norm[m],
+    count = days(m);
+  let ds = arr(count, d => {
+    let wd = new Date(Y, m, d + 1).getDay(),
+      a = solar(m, d),
+      series = a.map(({
+        pv,
+        ref,
+        g
+      }, i) => {
+        let h = i / 4,
+          discount = rate(h, wd, r),
+          p = discount && s !== 2 ? r.night : r.day,
+          load = (.7 + (h >= 6 && h < 9 ? 1 : 0) + (h >= 17 && h < 23 ? 2 : 0) + (h < 3 ? 2 : 0)) * c.load / 37.8;
+        let spare = pv - load,
+          charge = Math.min(cl(spare), c.limit, (max - soc) * 4 / w),
+          out = Math.min(cl(-spare), c.limit, soc * 4 * w);
+        if (s === 4 && discount && r.day > r.night / c.eff * 100 + c.wear) out = 0;
+        if (s === 5 && discount && spare < 0) {
+          out = 0;
+          charge = Math.min(6, c.limit, (max - soc) * 4 / w)
+        }
+        soc += (charge * w - out / w) / 4;
+        soc = Math.max(0, Math.min(max, soc));
+        let grid = spare - charge + out,
+          exp = Math.min(limit, cl(grid)),
+          loss = cl(grid - limit),
+          imp = cl(-grid);
+        g.forEach((x, k) => groups[k] += x * (pv - loss) / (pv || 1) / 4);
+        return {
+          pv: (pv - loss) / 4,
+          ref: ref / 4,
+          exp: exp / 4,
+          loss: loss / 4,
+          imp: imp / 4,
+          buy: imp * p / 4,
+          baseline: load * p / 4,
+          out: out / 4,
+          charge: charge / 4,
+          load: load / 4,
+          cheap: discount && s !== 2 ? imp / 4 : 0
+        }
+      });
+    detail.push(series);
+    return total(series)
+  });
+  let o = total(ds),
+    bill = settle(o.exp, norm, r),
+    {
+      sale,
+      fine
+    } = bill,
+    gain = o.baseline - o.buy + sale - fine - c.annual * count / 365;
+  return {
+    ...o,
+    ...bill,
+    gain,
+    net: gain - o.out * c.wear,
+    groups,
+    ds,
+    detail,
+    soc,
+    m
+  }
+}
+const card = (name, v, desc, i = 1, unit = '') => '<section class=metric><div class=row>' + t(name) + icon(i, 22) +
+  '</div><strong dir=ltr>' + v + ' <small>' + unit + '</small></strong><small>' + desc + '</small></section>',
+  grid = (...a) => '<div class=grid>' + a.join('') + '</div>',
+  panel = (h, b) => '<section class=wide><h2>' + t(h) + '</h2>' + b + '</section>',
+  pair = (a, b) => '<div class="row pair"><span>' + t(a) + '</span><b dir=auto>' + b + '</b></div>',
+  note = x => '<div class=note>' + t(x) + '</div>',
+  btn = (x, fn, on = false) => '<button class="mini ' + (on ? 'on' : '') + '" onclick="' + fn + '">' + t(x) + '</button>',
+  table = (head, rows, ms = false) => '<div class=scroll><table><thead><tr>' + head.map(x => '<th>' + t(x) + '</th>').join(
+    '') + '</tr></thead><tbody>' + rows.map((r, i) => '<tr ' + (ms ? 'data-m="' + i + '" class="' + (i === M ? 'sel' : '') +
+    '" onclick="M=' + i + ';D=0;go(0)"' : '') + '>' + r.map(x => '<td>' + x + '</td>').join('') + '</tr>').join('') +
+  '</tbody></table></div>',
+  sel = (items, v, fn) => '<select onchange="' + fn + '">' + items.map((x, i) => '<option value="' + i + '" ' + (i === v ?
+    'selected' : '') + '>' + t(x) + '</option>').join('') + '</select>';
+const pvT = 'Выработка|Generation|ייצור',
+  exT = 'Экспорт|Export|יצוא',
+  refT = 'Норма станции|Plant reference|צפי למערכת',
+  fineT = 'Штраф|Penalty|קנס',
+  impT = 'Импорт|Import|יבוא',
+  resT = 'Эффект, ₪|Benefit, ₪|תועלת, ₪',
+  quota = 'Норматив экспорта|Export target|יעד יצוא',
+  fore = 'Прогноз|Forecast|תחזית',
+  hist = 'Факт|Actual|בפועל',
+  monthT = 'Месяц|Month|חודש',
+  leftT = 'Осталось|Remaining|נותר',
+  sunT = 'Солнечная энергия|Solar energy|אנרגיה סולארית',
+  strategies = ['Самопотребление|Self-consumption|צריכה עצמית', 'Без батареи|No battery|ללא סוללה',
+    'Без скидки|No discount|ללא הנחה', 'До лимита инвертора|Inverter limit|מגבלת הממיר',
+    'Сберечь заряд ночью|Reserve at night|שמירת טעינה בלילה', 'Ночная зарядка|Night charging|טעינת לילה'
+  ];
+let charts = [],
+  colors = ['#0caa94', '#f6ac3c', '#5088df', '#a479d7'];
+
+function plot(title, labels, sets, unit, cut = labels.length, sub = '') {
+  let id = charts.push({
+    labels,
+    sets,
+    unit,
+    cut
+  }) - 1;
+  return '<div class=row><h2>' + t(title) + '</h2><small>' + unit + '</small></div><small>' + sub +
+    '</small><div class=key>' + sets.map(([label, , k, type]) => '<span><i style="background:' + colors[k] + ';' + (type ?
+      'height:3px;vertical-align:middle' : '') + '"></i>' + t(label) + '</span>').join('') + '</div><svg class=chart id="g' +
+    id + '"></svg>'
+}
+
+function draw() {
+  charts.forEach(({
+    labels,
+    sets,
+    unit,
+    cut
+  }, idx) => {
+    let svg = $('#g' + idx);
+    if (!svg) return;
+    let W = svg.clientWidth,
+      H = svg.clientHeight,
+      l = 48,
+      b = H - 26,
+      dx = (W - l - 6) / labels.length,
+      values = sets.flatMap(a => a[1]),
+      min = Math.min(0, ...values),
+      max = Math.max(1, ...values),
+      step = Math.pow(10, Math.floor(Math.log10((max - min) / 4))),
+      hi = Math.ceil(max / step) * step,
+      lo = Math.floor(min / step) * step,
+      x = i => l + dx * (i + .5),
+      y = v => b - (v - lo) * (b - 13) / (hi - lo),
+      txt = (x, y, s, h = 'middle') => '<text x="' + x + '" y="' + y + '" text-anchor="' + h + '">' + s + '</text>',
+      s = '';
+    for (let i = 0; i <= 4; i++) {
+      let v = lo + (hi - lo) * i / 4;
+      s += '<path stroke="var(--line)" stroke-dasharray="3 3" d="M' + l + ' ' + y(v) + 'H' + W + '"/>' + txt(l - 6, y(
+        v) + 4, Math.abs(v) >= 10000 ? N(v / 1000, 1) + 'k' : N(v, 1), 'end')
+    }
+    let bars = sets.filter(a => !a[3]).length,
+      j = 0;
+    for (let [label, a, k, type] of sets) {
+      if (type) {
+        for (let i = 1; i < a.length; i++)
+          if (a[i] != null && a[i - 1] != null) s += '<path stroke="' + colors[k] + '" fill="none" stroke-width="2.6" ' +
+            (i >= cut ? 'stroke-dasharray="5 4"' : '') + ' d="M' + x(i - 1) + ' ' + y(a[i - 1]) + ' L' + x(i) + ' ' + y(
+              a[i]) + '"/>'
+      } else {
+        let w = dx * .76 / bars;
+        a.forEach((v, i) => s += '<rect rx="' + Math.min(3, w * .25) + '" x="' + (x(i) - dx * .38 + w * j) + '" y="' + y(
+            Math.max(0, v)) + '" width="' + w * .88 + '" height="' + Math.abs(y(v) - y(0)) + '" fill="' + colors[k] +
+          '" opacity="' + (i < cut ? 1 : .44) + '"/>');
+        j++
+      }
+    }
+    if (cut > 0 && cut < labels.length) s += '<path stroke="var(--mut)" stroke-dasharray="4 4" d="M' + (l + dx * cut) +
+      ' 6v' + (b - 6) + '"/>';
+    labels.forEach((v, i) => {
+      if (i % Math.max(1, Math.ceil(39 / dx)) === 0) s += txt(x(i), H - 6, v);
+      s += '<rect data-i="' + i + '" x="' + (x(i) - dx / 2) + '" width="' + dx + '" height="' + b +
+        '" fill="transparent"/>'
+    });
+    svg.innerHTML = s;
+    svg.onpointermove = svg.onpointerdown = e => {
+      let i = +e.target.dataset.i;
+      if (isNaN(i)) return;
+      let a = $('.tip');
+      a.hidden = false;
+      a.innerHTML = labels[i] + ' · ' + unit + '<br>' + sets.map(([l, v, k]) => '<span style="color:' + colors[k] +
+        '">●</span> ' + t(l) + ' ' + maybe(v[i], 2)).join('<br>');
+      a.style.left = Math.max(2, Math.min(innerWidth - a.offsetWidth - 6, e.clientX + 10)) + 'px';
+      a.style.top = Math.max(4, e.clientY - a.offsetHeight - 9) + 'px'
+    };
+    svg.onpointerleave = () => $('.tip').hidden = true
+  })
+}
+window.onresize = draw;
+window.onscroll = () => $('.tip').hidden = true;
+
+function go(i) {
+  P = i;
+  render();
+  scrollTo(0, 0);
+  $('nav .on').scrollIntoView({
+    block: 'nearest',
+    inline: 'center'
+  })
+}
+const maybe = (v, d = 1) => v == null ? '—' : N(v, d),
+  money = v => v == null ? '—' : cash(v);
+
+function monthData(m) {
+  const norm = c.norm[m],
+    r = data.rates[m],
+    ds = arr(days(m), d => {
+      const day = iso(m, d),
+        grid = data.grid[day] || {},
+        active = day >= launch,
+        elapsed = active && day <= data.today;
+      return {
+        day,
+        active,
+        elapsed,
+        pv: elapsed ? data.pv[day] : null,
+        saved: data.saved[day],
+        exp: grid.grid_export,
+        imp: grid.grid_import,
+        cheap: grid.cheap,
+        charge: grid.battery_in,
+        out: grid.battery_out,
+        ref: active ? sum(solar(m, d), v => v.ref) / 4 : null
+      }
+    });
+  const rows = ds.filter(d => d.elapsed),
+    closed = ds.at(-1).day < data.today && !!rows.length,
+    full = closed && ds[0].active;
+  const get = k => rows.length && rows.every(d => Number.isFinite(d[k])) ? sum(rows, d => d[k]) : null;
+  const pv = get('pv'),
+    exp = get('exp'),
+    imp = get('imp'),
+    cheap = get('cheap'),
+    bill = exp == null ? null : settle(exp, norm, r);
+  const buy = imp == null ? null : cheap * r.night + (imp - cheap) * r.day;
+  const fine = full && bill ? bill.fine : null;
+  return {
+    ds,
+    closed,
+    full,
+    pv,
+    exp,
+    imp,
+    cheap,
+    charge: get('charge'),
+    out: get('out'),
+    bill,
+    buy,
+    fine,
+    norm,
+    ref: get('ref'),
+    balance: fine != null && buy != null ? bill.sale - fine - buy : null
+  }
+}
+
+function render() {
+  document.documentElement.dir = L === 2 ? 'rtl' : 'ltr';
+  document.documentElement.lang = ['ru', 'en', 'he'][L];
+  document.body.className = dark ? 'dark' : '';
+  charts = [];
+  $('.tip').hidden = true;
+  $('#brand').innerHTML = icon(1, 34) + '<b>Solar Yield<small>Forecast</small></b>';
+  $('nav').innerHTML = names.map((n, i) => '<button class="' + (P === i ? 'on' : '') + '" onclick="go(' + i + ')">' + icon(
+    i) + t(n) + '</button>').join('');
+  Object.assign(c, data.rates[M]);
+  D=Math.min(D,days(M)-1);
+  let mn = months(),
+    all = arr(12, monthData),
+    x = all[M],
+    o = sim(M),
+    lbl = arr(days(M), i => i + 1),
+    ds = x.ds;
+  let head = '<header><div><h1>' + t(names[P]) + '</h1><small>' + Y + ' · ' + N(sum(c.groups, g => g[3]), 2) + ' kWp · ' +
+    data.today + '</small></div><div class=tools>' + sel(mn, M, 'M=+this.value;D=0;render()') + sel(['RU', 'EN', 'HE'], L,
+      'L=+this.value;render()') + '<button aria-label="Theme" onclick="dark=!dark;render()">' + icon(dark ? 1 : 9) +
+    '</button></div></header>';
+  const actual = t('По показаниям|Measured|מדידה'),
+    scenario = t('Модельный сценарий|Modeled scenario|תרחיש מחושב'),
+    missing = t('Нет полных данных|Incomplete data|נתונים חלקיים'),
+    ref = t('Расчётный ориентир|Modeled reference|ייחוס מחושב'),
+    pace = t('План|Pace|קצב');
+  const vals = k => ds.map(d => d[k] ?? null),
+    proj = ds.map((d, i) => !d.active ? null : d.day < data.today ? d.exp : d.day === data.today ? (d.exp == null ? null : d
+      .exp + sum(o.detail[i].slice(data.hour * 4), v => v.exp)) : o.ds[i].exp);
+  const accum = a => {
+    let n = 0;
+    return a.map(v => n = v == null || n == null ? null : n + v)
+  };
+  const predicted = accum(proj).at(-1);
+  let body = '',
+    cut = ds.filter(d => d.day <= data.today).length;
+  const totals = () => panel(t('Баланс по месяцам|Monthly balance|מאזן חודשי') + ' · ' + Y, table([monthT, ref, pvT, quota,
+    exT, impT, '%', 'Urban ₪', t(fineT) + ' ₪'
+  ], all.map((v, i) => [btn(mn[i], 'M=' + i + ';go(0)', i === M), maybe(v.ref), maybe(v.pv), N(v.norm, 1), maybe(v
+    .exp), maybe(v.imp), v.bill ? pct(v.exp / v.norm) : '—', money(v.bill?.urbanPay), money(v.fine)
+  ])));
+  const info = note(
+    'Прочерк означает, что нет полных данных или период ещё не закрыт. Импорт и экспорт учтены по завершённым часам. Штраф фиксируется только за полный закрытый месяц.|A dash indicates incomplete or pending data. Grid counters use completed hours. Penalties require a complete closed month.|מקף מציין נתונים חסרים או תקופה פתוחה. נתוני הרשת לפי שעות שהסתיימו. קנס מחושב רק לחודש סגור ומלא.'
+    );
+  const ring = '<section><h2>' + t(quota) + '</h2><div class=ring style="background:conic-gradient(var(--a) ' + Math.min(100,
+      100 * x.exp / x.norm) + '%,var(--line) 0)"><div dir=ltr>' + (x.bill ? pct(x.exp / x.norm) : '—') + '<small>' + actual +
+    '</small></div></div>' + pair(exT, maybe(x.exp)) + pair(quota, en(x.norm)) + pair(leftT, maybe(x.bill?.missing)) + pair(
+      'Доплата Urban|Urban bonus|תוספת Urban', money(x.bill?.urbanPay)) + '</section>';
+  const cumulative = () => plot('Накопленный экспорт|Cumulative export|יצוא מצטבר', lbl, [
+    [exT, accum(vals('exp')), 0, 1],
+    [fore, accum(proj), 2, 1],
+    [quota, lbl.map(() => x.norm), 1, 1],
+    [pace, lbl.map(d => d * x.norm / ds.length), 3, 1]
+  ], u(), cut);
+  if (P === 0 || P === 2) {
+    body = grid(card(pvT, maybe(x.pv), actual, 1, u()), card(exT, maybe(x.exp), actual, 2, u()), card(
+        'Оценка экспорта|Export estimate|אומדן יצוא', maybe(predicted), scenario, 3, u()), card(fineT, money(x.fine), x
+        .closed ? actual : t('Месяц не закрыт|Month open|חודש פתוח'), 4)) +
+      '<div class=split><section>' + (P === 0 ? '<div class=tools>' + btn('По дням|Daily|יומי', 'mode=0;render()', !mode) +
+        btn('Накопительно|Cumulative|מצטבר', 'mode=1;render()', mode) + '</div>' : '') + ((mode || P === 2) ? cumulative() :
+        plot(mn[M], lbl, [
+          [pvT, vals('pv'), 0],
+          [exT, vals('exp'), 2],
+          [ref, vals('ref'), 1, 1]
+        ], u())) + '</section>' + ring + '</div>' + info;
+    if (P === 2) body += panel('Начисления|Payments|תשלומים', (x.bill ? payments(x.bill) : missing) + pair(fineT, money(x
+      .fine)) + pair('Риск штрафа по сценарию|Scenario penalty|קנס לפי תרחיש', predicted == null ? '—' : cash(settle(
+      predicted, x.norm).fine))) + calculator(o);
+    body += totals();
+  }
+  if (P === 1) {
+    body = panel(pvT, plot(mn[M], lbl, [
+      [pvT, vals('pv'), 0],
+      [ref, vals('ref'), 1, 1],
+      ['Сохранённый прогноз|Saved forecast|תחזית שמורה', vals('saved'), 2, 1]
+    ], u()) + table(['№', 'Панели|Panels|פאנלים', 'kWp', 'Наклон|Tilt|שיפוע', 'Азимут|Azimuth|אזימוט', scenario + ' ' +
+      u()
+    ], c.groups.map(([n, b, a, k], i) => [i + 1, n, N(k, 3), b + '°', a + '°', N(o.groups[i], 1)]))) + panel(scenario, sel(
+      lbl.map(x => x + ' ' + mn[M]), D, 'D=+this.value;render()') + plot('Мощность|Power|הספק', arr(96, i => String(i >>
+      2).padStart(2, '0') + ':' + ['00', '15', '30', '45'][i % 4]), [
+      [pvT, o.detail[D].map(v => v.pv * 4), 0, 1],
+      [exT, o.detail[D].map(v => v.exp * 4), 2, 1]
+    ], 'kW')) + note(
+      'Ориентир учитывает координаты и геометрию. Сезонные коэффициенты приблизительные, без теней. Мощность групп моделируется.|Reference uses coordinates and geometry with approximate seasonal factors and no shading. Group power is modeled.|הייחוס לפי מיקום וזוויות עם מקדמים עונתיים משוערים וללא הצללה. הספק הקבוצות מחושב.'
+      );
+  }
+  if (P === 3 && iso(11,30)<launch) body=note('До запуска станции|Before commissioning|לפני הפעלת המערכת');
+  else if (P === 3) {
+    const scenarios = [.8, 1, 1.15].map(scale => {
+      c.sun = scale * 100;
+      cache = {};
+      let rows = arr(12, i => sim(i)).filter(v => iso(v.m, days(v.m) - 1) >= launch);
+      return total(rows)
+    });
+    c.sun = 100;
+    cache = {};
+    let a = arr(12, i => sim(i));
+    // Use measured counters through the last completed hour. Never infer missing
+    // historical cash flow from a simulated load, or net imports against export.
+    const projection = all.map((v,i)=>{
+      if(!v.ds[0].active)return null;
+      if(v.closed)return v.balance;
+      const past=v.ds.some(d=>d.elapsed);
+      if(past && (v.exp==null || v.buy==null))return null;
+      const rest=a[i].detail.flatMap((day,d)=>iso(i,d)<data.today?[]:
+        iso(i,d)===data.today?day.slice(data.hour*4):day);
+      const bill=settle((v.exp??0)+sum(rest,h=>h.exp),v.norm,data.rates[i]);
+      return bill.sale-bill.fine-(v.buy??0)-sum(rest,h=>h.buy);
+    });
+    const included=projection.filter((_,i)=>iso(i,days(i)-1)>=launch);
+    const projected=included.every(Number.isFinite)?sum(included):null;
+    body = panel(t(fore) + ' · ' + Y,
+      pair('Продажа минус покупки и штраф за год|Annual sales less purchases and penalties|מכירות שנתיות פחות רכישות וקנסות',money(projected))+
+      note('Итог объединяет показания и модель будущих часов. При пропусках итог скрыт. Ниже приведены независимые сценарии.|Total combines readings with future modeled hours. Gaps hide the total. Separate simulations follow.|הסכום משלב מדידות ותחזית לשעות עתידיות. נתונים חסרים מסתירים את הסכום. להלן תרחישים נפרדים.')+
+      plot(scenario, mn, [
+      [pvT, a.map(v => iso(v.m,days(v.m)-1)<launch?null:v.pv), 0],
+      [exT, a.map(v => iso(v.m,days(v.m)-1)<launch?null:v.exp), 2],
+      [quota, c.norm, 1, 1]
+    ], u()) + table(['☀', pvT, exT, impT, 'Urban ₪', t(fineT) + ' ₪', resT], scenarios.map((v, i) => [
+      ['−20%', '100%', '+15%'][i], N(v.pv), N(v.exp), N(v.imp), N(v.urbanPay), N(v.fine), N(v.gain)
+    ]))) + note(
+      'Сценарии моделируют полные месяцы эксплуатации. Для ближайших дат берётся прогноз интеграции, далее расчётный ориентир. Меняется солнечная энергия будущих дней. Это не показания счётчиков.|Full operating months are simulated using near-term integration forecasts and modeled reference thereafter. Future solar input varies. These are not meter readings.|תרחישים לחודשי פעילות מלאים לפי תחזית קרובה ואומדן להמשך. השינוי חל על ייצור עתידי. אין אלו קריאות מונה.'
+      );
+  }
+  if (P === 4) body = panel('Расчёт за месяц|Monthly settlement|חישוב חודשי', (x.bill ? payments(x.bill) : missing) + pair(
+    'Покупка со скидкой|Discounted imports|רכישה בהנחה', x.cheap == null ? '—' : cash(x.cheap * c.night)) + pair(
+    'Покупка без скидки|Standard imports|רכישה רגילה', x.imp == null ? '—' : cash((x.imp - x.cheap) * c.day)) + pair(
+    fineT, money(x.fine)) + pair('Продажа минус покупки и штраф|Sales less purchases and penalty|מכירה פחות רכישות וקנס',
+    money(x.balance))) + panel(String(Y), table([monthT, 'База|Base|בסיס', 'Urban', impT, fineT, 'Σ ₪'], all.map((v,
+    i) => [mn[i], money(v.bill?.basePay), money(v.bill?.urbanPay), money(v.buy), money(v.fine), money(v.balance)]))) + info;
+  if (P === 5) body = grid(card('Заряд|Charge|טעינה', maybe(x.charge), actual, 5, u()), card('Разряд|Discharge|פריקה', maybe(
+    x.out), actual, 5, u()), card('Циклы|Cycles|מחזורים', x.out == null ? '—' : N(x.out / c.capacity, 2), en(c.capacity),
+    6), card('Износ|Wear|בלאי', x.out == null ? '—' : cash(x.out * c.wear), scenario, 4)) + panel('Батарея|Battery|סוללה',
+    plot(mn[M], lbl, [
+      ['Заряд|Charge|טעינה', vals('charge'), 0],
+      ['Разряд|Discharge|פריקה', vals('out'), 2]
+    ], u()) + pair('Заданный КПД|Assumed efficiency|נצילות מוגדרת', c.eff + '%') + pair(
+      'Разряд / заряд за период|Period discharge / charge|יחס פריקה לטעינה בתקופה', x.charge && x.out != null ? pct(x.out /
+        x.charge) : '—')) + note(
+    'Отношение энергий зависит от начального и конечного SOC. Износ задан вручную. Деградация по BMS не измеряется.|The ratio depends on opening and closing SOC. Wear is manual. No BMS degradation measurement.|היחס תלוי במצב הטעינה בתחילת התקופה ובסופה. הבלאי מוזן ידנית ואין מדידת התדרדרות דרך BMS.'
+    );
+  if (P === 6) {
+    let year = arr(12, i => sim(i)),
+      no = arr(12, i => sim(i, 1));
+    let annual = sum(year, x => x.gain),
+      without = sum(no, x => x.gain),
+      gain = [annual, annual - without, without],
+      cost = [c.cost, c.bat, c.cost - c.bat],
+      choices = ['Вся станция|Whole plant|כל המערכת', 'Батарея|Battery|סוללה', 'Без батареи|Without battery|ללא סוללה'],
+      line = [-cost[S]],
+      time = 0;
+    for (let i = 1; i <= 120; i++) {
+      let v = gain[S] * (1 - c.fade / 100) ** Math.floor((i - 1) / 12) / 12;
+      line.push(line[i - 1] + v);
+      if (!time && line[i] >= 0) time = i
+    }
+    let end = new Date(launch + 'T12:00:00');
+    end.setDate(1);
+    end.setMonth(end.getMonth() + time - 1);
+    if (!cost[S] || !c.commissioned) body = note(
+      'Введите дату запуска и стоимость в настройках интеграции.|Set commissioning date and cost in integration options.|הגדירו תאריך התחלה ועלות בהגדרות האינטגרציה.'
+      );
+    else
+      body = panel('Возврат инвестиций|Return on investment|החזר השקעה', '<div class=tools style="margin:14px 0">' + choices
+        .map((x, i) => btn(x, 'S=' + i + ';render()', S === i)).join('') + '</div>' + plot(
+          'Результат за 10 лет|10-year balance|מאזן ל־10 שנים', arr(11, i => i), [
+            [resT, line.filter((x, i) => !(i % 12)), 0, 1],
+            ['0', arr(11, () => 0), 1, 1]
+          ], '₪', 11, launch)) + grid(card('Вложения|Investment|השקעה', '₪' + N(cost[S]), launch, 4), card(
+        'Отдача за год|Annual benefit|תועלת שנתית', '₪' + N(gain[S]), String(Y), 6), card('Окупаемость|Payback|החזר השקעה',
+        time ? String(end.getMonth() + 1).padStart(2, '0') + '/' + end.getFullYear() : '> 10', time ? N(time / 12, 2) +
+        ' ' + t('г.|yr|שנים') : t('лет|years|שנים'), 6), card('Итог за 10 лет|10-year net|נטו ל־10 שנים', '₪' + N(line[
+        120]), launch + " + 10", 4)) + note(
+        'Расчёт от даты запуска по среднему месяцу выбранного модельного года, без дисконтирования. Эффект батареи равен разнице сценариев.|From commissioning, based on the selected modeled year’s monthly average without discounting. Battery value compares two scenarios.|מההפעלה לפי ממוצע חודשי של שנת המודל שנבחרה, ללא היוון. ערך הסוללה מחושב מהפרש התרחישים.'
+        )
+  }
+  if (P === 7) {
+    let opts = strategies.map((s, i) => ({
+      ...sim(M, i),
+      s
+    })).sort((a, b) => b.net - a.net);
+    body = panel('Сравнение за месяц|Monthly comparison|השוואה חודשית', table(['Стратегия|Strategy|אסטרטגיה', impT, exT, t(
+      fineT) + ' ₪', resT, 'Износ ₪|Wear ₪|בלאי ₪', 'Итог ₪|Net ₪|נטו ₪'], opts.map((x, i) => [i ? t(x.s) :
+      '<b class=good>' + t(x.s) + '</b>', N(x.imp), N(x.exp), N(x.fine, 2), N(x.gain, 2), N(x.out * c.wear, 2), N(x
+        .net, 2)
+    ])) + note(
+      'Сравнение по выгоде после износа. Каждый месяц начинается с SOC min. Остаток энергии в конце не оценён. Режим без сетевого ограничения — условный сценарий.|Ranked by benefit after wear. Each month starts at SOC min. Ending storage has no cash value here. Unlimited export is hypothetical.|דירוג לפי תועלת לאחר בלאי. כל חודש מתחיל ב־10% טעינה. יתרת הסוללה בסוף החודש אינה מתומחרת. יצוא ללא הגבלה הוא תרחיש תאורטי.'
+      )) + panel('Арбитраж за 1 кВт·ч|Arbitrage per kWh|ארביטראז׳ לקוט״ש', pair(
+      'Ночная покупка с КПД и износом|Night cost with losses and wear|עלות לילה עם הפסדים ובלאי', N(c.night * 100 / c
+        .eff + c.wear, 4) + ' ₪') + pair('При недоборе|With shortfall|במקרה של חוסר', N(c.price + c.bonus + c.fine - c
+      .night * 100 / c.eff - c.wear, 4) + ' ₪') + pair('Сверх нормы|Above target|מעל היעד', N(c.price - c.night * 100 / c
+      .eff - c.wear, 4) + ' ₪') + note(
+      'Продажа из батареи рассчитана отдельно. В таблице батарея питает дом, экспорт идёт от солнца.|Battery resale is evaluated separately. In the table the battery supplies the home and exports are solar only.|מכירה מהסוללה מחושבת בנפרד. בטבלה הסוללה מזינה את הבית והיצוא מהשמש בלבד.'
+      )) + btn(names[8], 'go(8)')
+  }
+  if (P === 8) body = panel(t(names[P]) + ' · ' + mn[M], pair('Покупка со скидкой|Discounted import|רכישה בהנחה', cash(c
+    .night)) + pair('Обычная покупка|Standard import|רכישה רגילה', cash(c.day)) + pair('Экспорт|Export|יצוא', cash(c
+    .price)) + pair('Urban', cash(c.bonus)) + pair(fineT, cash(c.fine)) + pair(quota, en(o.norm)) + pair(
+    'КПД|Efficiency|נצילות', c.eff + '%') + pair('Инвестиции|Investment|השקעה', cash(c.cost)) + note(
+    'Для изменения нажмите шестерёнку в верхней части панели, затем выберите «Настроить» в интеграции Solar Yield Forecast.|To edit, use the gear at the top of the panel and choose Configure for Solar Yield Forecast.|לעריכה לחצו על גלגל השיניים בראש הלוח ובחרו הגדרה באינטגרציה.'
+    ));
+  $('main').innerHTML = head + (data.status === 'unavailable' || data.status === 'not_configured' ? note(
+    'Проверьте Recorder и выбор счётчиков в настройках.|Check Recorder and meter selection in settings.|בדקו את Recorder ובחירת המונים בהגדרות.'
+    ) : '') + body + '<footer>' + t(
+    'Оценки сценарные. Управление оборудованием отключено.|Scenario estimates only. No equipment control.|אומדנים בלבד ללא שליטה בציוד.'
+    ) + '</footer>';
+  draw()
+}
+
+function payments(o) {
+  return pair(t('Весь экспорт|All exports|כל היצוא') + ' · ' + en(o.regular + o.extra) + ' × ' + cash(c.price), '+' + cash(
+    o.basePay)) + pair(t('Доплата Urban|Urban bonus|תוספת Urban') + ' · ' + en(o.regular) + ' × ' + cash(c.bonus), '+' +
+    cash(o.urbanPay))
+}
+
+function calculator(o) {
+  let fields = ['Экспорт|Export|יצוא', 'Импорт со скидкой|Off-peak imports|יבוא בהנחה',
+    'Импорт без скидки|Standard imports|יבוא רגיל'
+  ];
+  let v = [o.norm, 500, 0];
+  return panel('Проверить свой месяц|Check your month|בדיקת חודש', '<small>' + months()[M] + ' · ' + t(quota) + ' ' + en(o
+      .norm) + ' · ' + t('Пример, не меняет графики|Example, charts stay unchanged|דוגמה בלבד ללא שינוי בגרפים') +
+    '</small><div class=fields>' + fields.map((x, i) => '<label>' + t(x) + ', ' + u() +
+      '<input type=number min=0 step=any value="' + v[i] + '" oninput="recheck()" class=checkbill></label>').join('') +
+    '</div><div id=bill aria-live=polite style="margin-top:14px">' + billDisplay(...v) + '</div>')
+}
+
+function recheck() {
+  let a = Array.from(document.querySelectorAll('.checkbill'));
+  $('#bill').innerHTML = a.every(el => el.value !== '' && el.validity.valid) ? billDisplay(...a.map(el => el
+    .valueAsNumber)) : t('Введите три неотрицательных значения|Enter three nonnegative values|הזינו שלושה ערכים לא שליליים')
+}
+
+function billDisplay(exp, night, day) {
+  let b = settle(exp, c.norm[M]),
+    buy = night * c.night + day * c.day;
+  return payments(b) + pair('Недобор|Shortfall|חוסר', en(b.missing)) + pair(fineT, '−' + cash(b.fine)) + pair(
+    'Покупка из сети|Grid purchases|רכישה מהרשת', '−' + cash(buy)) + pair(
+    'Продажа за вычетом покупок и штрафа|Sales less purchases and penalty|מכירה בניכוי רכישה וקנס', cash(b.sale - buy - b
+      .fine))
+}
+render();
+</script></html>

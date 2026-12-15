@@ -87,15 +87,6 @@
   },
   "options": {
     "step": {
-      "init": {
-        "title": "Site and sensors",
-        "description": "Home Assistant home: **{home_name}** · {latitude}, {longitude} · {time_zone}. Use home, search another city, or enter coordinates manually.",
-        "data": {
-          "daily_sensor": "Daily PV yield sensor",
-          "dc_power_sensor": "Current PV power sensor",
-          "location_method": "System location"
-        }
-      },
       "location": {
         "title": "Choose the exact location",
         "description": "Select the correct city or area. Coordinates and time zone will be updated automatically.",
@@ -159,6 +150,93 @@
           "city": "City — start typing",
           "search_again": "Change country"
         }
+      },
+      "site": {
+        "title": "Site and sensors",
+        "description": "Home Assistant home: **{home_name}** · {latitude}, {longitude} · {time_zone}. Use home, search another city, or enter coordinates manually.",
+        "data": {
+          "daily_sensor": "Daily PV yield sensor",
+          "dc_power_sensor": "Current PV power sensor",
+          "location_method": "System location"
+        }
+      },
+      "init": {
+        "title": "Solar Yield Forecast",
+        "menu_options": {
+          "site": "Location and panels",
+          "meters": "Energy meters",
+          "rates": "Prices and discount schedule",
+          "targets": "Monthly export targets",
+          "economics": "Investment and battery"
+        }
+      },
+      "meters": {
+        "title": "Energy meters",
+        "description": "Choose separate energy counters with hourly sum statistics in Recorder. Leave unknown sources blank.",
+        "data": {
+          "grid_export": "Grid export",
+          "grid_import": "Grid import",
+          "battery_in": "Battery charge",
+          "battery_out": "Battery discharge"
+        }
+      },
+      "rates": {
+        "title": "Prices and discount schedule",
+        "description": "₪/kWh. Effective from day 1 of selected month. Select calendar days including after midnight. Equal hours disable discount.",
+        "data": {
+          "effective": "Effective month",
+          "night": "Discounted import",
+          "day": "Standard import",
+          "price": "Base export",
+          "bonus": "Urban bonus up to target",
+          "fine": "Shortfall penalty",
+          "start": "Start hour",
+          "end": "End hour",
+          "week0": "Sunday",
+          "week1": "Monday",
+          "week2": "Tuesday",
+          "week3": "Wednesday",
+          "week4": "Thursday",
+          "week5": "Friday",
+          "week6": "Saturday"
+        }
+      },
+      "targets": {
+        "title": "Monthly export targets",
+        "description": "kWh per month, no rollover. Use positive targets.",
+        "data": {
+          "target1": "January",
+          "target2": "February",
+          "target3": "March",
+          "target4": "April",
+          "target5": "May",
+          "target6": "June",
+          "target7": "July",
+          "target8": "August",
+          "target9": "September",
+          "target10": "October",
+          "target11": "November",
+          "target12": "December"
+        }
+      },
+      "economics": {
+        "title": "Investment and battery",
+        "description": "Scenario parameters only. Total investment includes storage. Zero hides payback.",
+        "data": {
+          "commissioned": "Commissioning date",
+          "cost": "Total investment ₪",
+          "bat": "Battery ₪",
+          "eff": "Round-trip efficiency %",
+          "wear": "Wear ₪/kWh",
+          "cap": "Export cap kW",
+          "inverter": "Inverter kW",
+          "capacity": "Battery kWh",
+          "usable": "Usable kWh",
+          "limit": "Battery power kW",
+          "load": "Load kWh/day",
+          "fade": "Annual benefit decrease %",
+          "annual": "Upkeep ₪/year"
+        }
       }
     },
     "error": {
@@ -167,7 +245,9 @@
       "location_not_found": "No matching location was found in the selected country. Check the spelling or use manual coordinates.",
       "geocoding_unavailable": "The location search service is temporarily unavailable. Try again or use manual coordinates.",
       "city_not_found": "No matching city. Check name and country.",
-      "city_search_failed": "Search unavailable. Retry or use manual coordinates."
+      "city_search_failed": "Search unavailable. Retry or use manual coordinates.",
+      "duplicate_meter": "Select separate meters.",
+      "invalid_balance": "Check capacity and cost totals."
     }
   },
   "entity": {

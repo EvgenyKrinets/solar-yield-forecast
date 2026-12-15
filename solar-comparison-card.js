@@ -718,7 +718,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-7-4';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-8-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -763,7 +763,7 @@ class SolarYieldForecastPanel extends HTMLElement {
       .action[hidden]{display:none}
       main{max-width:1280px;margin:0 auto;padding:20px;box-sizing:border-box}
       @media(max-width:600px){header{padding:8px 8px 0}header strong{font-size:17px}.action{width:40px;padding:0;justify-content:center}.action span{display:none}main{padding:8px}}
-    </style><header><strong></strong><div class="actions"><button class="settings action" type="button"><ha-icon icon="mdi:cog"></ha-icon><span></span></button></div></header><main></main>`;
+    </style><header><strong></strong><div class="actions"><button class="energy action"><ha-icon icon="mdi:scale-balance"></ha-icon><span></span></button><button class="settings action" type="button"><ha-icon icon="mdi:cog"></ha-icon><span></span></button></div></header><main></main>`;
     this.shadowRoot.querySelector('.settings').addEventListener('click',()=>this._openSettings());
     this.addEventListener('solar-language-changed',()=>this._sync());
   }
@@ -777,6 +777,52 @@ class SolarYieldForecastPanel extends HTMLElement {
     const language=solarLanguage(this._hass,choice);
     return language.startsWith('ru')?'Настройки':language.startsWith('he')?'הגדרות':'Settings';
   }
+  async _loadBalance(year='current'){
+    const main=this.shadowRoot.querySelector('main');
+    if(!this._balance){
+      this._balance=document.createElement('section');
+      this._balance.style.cssText='margin:14px 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px';
+      main.prepend(this._balance);
+    }
+    const pane=this._balance;
+    const lang=this._settingsLabel()==='Настройки'?0:this._settingsLabel()==='הגדרות'?2:1;
+    const translate=s=>s.split('|')[[1,0,2][lang]];
+    const status=document.createElement('span');
+    const choose=document.createElement('select');
+    const refresh=document.createElement('button');
+    refresh.className='action';
+    refresh.textContent=translate('Refresh|Обновить|רענון');
+    const close=document.createElement('button');
+    close.className='action';
+    close.textContent=translate('Back to forecast|К прогнозу|חזרה לתחזית');
+    close.onclick=()=>{pane.hidden=true;pane.style.display='none';this._card.hidden=false;this._card.style.display='';};
+    pane.hidden=false;pane.style.display='flex';this._card.style.display='none';
+    pane.replaceChildren(close,choose,refresh,status);
+    refresh.onclick=()=>this._loadBalance(choose.value||year);
+    choose.onchange=refresh.onclick;
+    status.textContent='…';
+    try{
+      const [res,data]=await Promise.all([
+        fetch('/api/solar_yield_forecast/balance.html?v=1.8.0'),
+        this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
+      ]);
+      if(!res.ok)throw Error('Balance template unavailable');
+      const html=await res.text();
+      if(!pane.contains(status))return;
+      const now=Number(data.today.slice(0,4));
+      for(let i=now+1;i>=Math.max(2000,Math.min(now-10,Number(data.options.commissioned?.slice(0,4)||now)));i--)
+        choose.add(new Option(String(i),String(i),false,i===data.year));
+      const frame=document.createElement('iframe');
+      frame.setAttribute('sandbox','allow-scripts');
+      frame.title='Solar Yield Forecast';
+      frame.style.cssText='width:100%;height:80vh;border:0;flex-basis:100%';
+      const payload=JSON.stringify({...data,lang,dark:!!this._hass.themes?.darkMode}).replaceAll('<','\\u003c');
+      frame.srcdoc=html.replace('/*BALANCE_DATA*/null',()=>payload);
+      status.remove();pane.append(frame);
+    }catch{
+      status.textContent=translate('Could not load energy balance|Не удалось загрузить баланс|טעינת המאזן נכשלה');
+    }
+  }
   _openSettings(){
     history.pushState(null,'','/config/integrations/integration/solar_yield_forecast');
     window.dispatchEvent(new Event('location-changed'));
@@ -786,6 +832,13 @@ class SolarYieldForecastPanel extends HTMLElement {
     const label=this._settingsLabel();
     this.shadowRoot.querySelector('header strong').textContent=this._config().title||'Solar Yield Forecast';
     const settings=this.shadowRoot.querySelector('.settings');
+    const energy=this.shadowRoot.querySelector('.energy');
+    energy.hidden=!this._hass.user?.is_admin||!this._config().entry_id;
+    energy.title=label==='Настройки'?'Энергобаланс':label==='הגדרות'?'מאזן אנרגיה':'Energy balance';
+    energy.setAttribute('aria-label',energy.title);
+    energy.querySelector('span').textContent=energy.title;
+    energy.onclick=()=>this._loadBalance();
+    if(energy.hidden&&this._balance){this._balance.remove();this._balance=null;this._card.style.display='';}
     settings.hidden=!this._hass.user?.is_admin;
     settings.title=label;settings.setAttribute('aria-label',label);
     settings.querySelector('span').textContent=label;

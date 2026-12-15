@@ -10,13 +10,35 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 
+from .balance import report
 from .const import DOMAIN, INTEGRATION_VERSION
 from .coordinator import SolarYieldCoordinator
 
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-7-4"
+PANEL_TAG = "solar-yield-forecast-panel-v1-8-0"
+
+
+
+class BalanceView(HomeAssistantView):
+    """Financial data is only available to authenticated administrators."""
+
+    url = f"/api/{DOMAIN}/balance/{{entry_id}}/{{year}}"
+    name = f"api:{DOMAIN}:balance"
+    requires_auth = True
+
+    async def get(self, request, entry_id, year):
+        if not request["hass_user"].is_admin:
+            return self.json({}, status_code=403)
+        coordinator = request.app["hass"].data.get(DOMAIN, {}).get(entry_id)
+        if coordinator is None:
+            return self.json({}, status_code=404)
+        if year == "current":
+            year = str(datetime.now(coordinator.tz).year)
+        if not year.isdecimal() or len(year) != 4 or not 2000 <= int(year) <= 2100:
+            return self.json({}, status_code=400)
+        return self.json(await report(coordinator, int(year)))
 
 
 class SolarForecastProfileView(HomeAssistantView):
@@ -52,7 +74,16 @@ class SolarForecastProfileView(HomeAssistantView):
 
 
 async def _async_reload_entry(hass, entry):
-    """Apply UI option changes immediately by rebuilding the coordinator."""
+    """Keep active history tracking intact for financial-only edits."""
+    coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if coordinator is not None:
+        values = {**entry.data, **entry.options}
+        before = dict(coordinator.config)
+        before.pop("balance", None)
+        balance = values.pop("balance", {})
+        if before == values:
+            coordinator.config["balance"] = balance
+            return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -60,10 +91,12 @@ async def async_setup(hass, config):
     """Register the frontend file once for all dashboards, without manual resources."""
     filepath = Path(__file__).parent / "frontend" / "solar-comparison-card.js"
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(FRONTEND_URL, str(filepath), cache_headers=False)]
+        [StaticPathConfig(FRONTEND_URL, str(filepath), cache_headers=False),
+         StaticPathConfig(f"/api/{DOMAIN}/balance.html", str(filepath.with_name("balance.html")), cache_headers=False)]
     )
     frontend.add_extra_js_url(hass, f"{FRONTEND_URL}?v={INTEGRATION_VERSION}")
     hass.http.register_view(SolarForecastProfileView)
+    hass.http.register_view(BalanceView)
     return True
 
 
@@ -78,6 +111,7 @@ def _panel_config(hass, entry):
             entities[entity.unique_id[len(prefix):]] = entity.entity_id
     return {
         "title": f"Solar Yield Forecast — {values.get('site_name', entry.title)}",
+        "entry_id": entry.entry_id,
         "pv_entity": values.get("dc_power_sensor", "sensor.total_dc_power"),
         "energy_entity": values.get("daily_sensor", "sensor.daily_pv_generation"),
         "forecast_entity": entities.get(

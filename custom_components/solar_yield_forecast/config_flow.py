@@ -15,6 +15,7 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .geocoding import normalized_locations, location_label
 from .const import API_GEOCODING
+from .balance import METERS, MODEL, rates_at, settings
 from .city_catalog import async_city_catalog
 
 from .const import (
@@ -354,6 +355,72 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         current = {**self.config_entry.data, **self.config_entry.options}
         self._current = current
+        self._balance = settings(current)
+        return self.async_show_menu(step_id="init", menu_options=["site", "meters", "rates", "targets", "economics"])
+
+    def _save_balance(self, values):
+        return self.async_create_entry(title="", data={
+            **self.config_entry.options, "balance": {**self._balance, **values}
+        })
+
+    async def async_step_meters(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            ids = [user_input[k] for k in METERS if user_input.get(k)]
+            if len(set(ids)) != len(ids):
+                errors["base"] = "duplicate_meter"
+            else:
+                return self._save_balance({k:user_input.get(k) for k in METERS})
+        fields = {}
+        for key in METERS:
+            value = self._balance.get(key)
+            field = vol.Optional(key, description={"suggested_value":value}) if value else vol.Optional(key)
+            fields[field] = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy"))
+        return self.async_show_form(step_id="meters", data_schema=vol.Schema(fields), errors=errors)
+
+    async def async_step_rates(self, user_input=None):
+        from datetime import date
+        from homeassistant.util import dt as dt_util
+        now = dt_util.now()
+        month = now.date().replace(day=1).isoformat()
+        current = rates_at(self._balance, month)
+        if user_input is not None:
+            record = dict(user_input)
+            start = date.fromisoformat(record.pop("effective")).replace(day=1).isoformat()
+            return self._save_balance({"rates": {**self._balance.get("rates",{}), start:record}})
+        fields = {vol.Required("effective",default=month):selector.DateSelector()}
+        for k,v in current.items():
+            fields[vol.Required(k, default=v)] = (
+                selector.BooleanSelector() if k.startswith("week") else
+                _number(0,23,1) if k in ("start","end") else _number(0,1000,"any"))
+        return self.async_show_form(step_id="rates", data_schema=vol.Schema(fields))
+
+    async def async_step_targets(self, user_input=None):
+        if user_input is not None:
+            return self._save_balance(user_input)
+        return self.async_show_form(step_id="targets",data_schema=vol.Schema({
+            vol.Required(k,default=self._balance[k]):_number(0.01,10000000,"any","kWh")
+            for k in (f"target{i}" for i in range(1,13))
+        }))
+
+    async def async_step_economics(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            if user_input["usable"] > user_input["capacity"] or user_input["bat"] > user_input["cost"]:
+                errors["base"] = "invalid_balance"
+            else:
+                return self._save_balance(user_input)
+        values = user_input or self._balance
+        fields = {vol.Optional("commissioned",description={"suggested_value":values["commissioned"]})
+                  if values.get("commissioned") else vol.Optional("commissioned"):selector.DateSelector()}
+        for k in MODEL:
+            fields[vol.Required(k,default=values[k])] = _number(
+                0.01 if k in ("capacity","inverter","eff") else 0,
+                100 if k in ("eff","fade") else 100000000,"any")
+        return self.async_show_form(step_id="economics",data_schema=vol.Schema(fields),errors=errors)
+
+    async def async_step_site(self, user_input=None):
+        current = self._current
         if user_input is not None:
             self._existing = deepcopy(current.get(CONF_PANEL_GROUPS) or PANEL_GROUPS)
             self._groups = []
@@ -370,7 +437,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
             self._site = _site_from_home(self.hass, user_input)
             return await self.async_step_group()
         return self.async_show_form(
-            step_id="init",
+            step_id="site",
             data_schema=_location_schema(current),
             description_placeholders=_home_placeholders(self.hass),
         )
@@ -429,7 +496,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(
                 title="",
-                data={**self._site, CONF_PANEL_GROUPS: self._groups},
+                data={**self.config_entry.options, **self._site, CONF_PANEL_GROUPS: self._groups},
             )
         return self.async_show_form(
             step_id="summary",
