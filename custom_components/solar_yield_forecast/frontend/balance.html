@@ -3,6 +3,17 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,Arial;--bg:#f3f6f9;--ink:#142c40;--mut:#607587;--card:white;--line:#e1e8ed;--a:#008775;--t:#e2f7ef;--gold:#dc8620;--red:#c64e3b}body.dark{--bg:#101c28;--ink:#ecf5fb;--mut:#a0b6c9;--card:#192c3b;--line:#304555;--a:#44dec0;--t:#14473f;--gold:#ffbf58;--red:#ff9380}button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 12px;cursor:pointer}button:hover,select:hover{border-color:var(--a)}button,summary{font-weight:550}aside{position:fixed;inset-block:0;inset-inline-start:0;width:225px;background:#10283b;color:white;display:flex;flex-direction:column;padding:26px 14px;overflow:auto}header,.row,.brand,nav button,.tools,.key{display:flex;align-items:center;gap:10px}.brand{font-size:17px;line-height:1.2;padding:0 8px 30px}.brand svg{color:#ffc157}.brand small,aside small{color:#a5bdcc}small,.mut,footer{font-size:13px;color:var(--mut);line-height:1.55}small{display:block}nav button{width:100%;border:0;background:transparent;color:#bfd2df;padding:13px 14px;margin:3px 0;font-weight:500;gap:14px;white-space:nowrap}nav button:hover{background:#ffffff11}nav button.on{color:white;background:#087f73}aside footer{margin-top:auto;padding:18px 10px 0;color:white;border-top:1px solid #ffffff22}main{margin-inline-start:225px;padding:26px 3%;max-width:1750px}header,.row{justify-content:space-between;flex-wrap:wrap}h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,2.2vw,34px);letter-spacing:-.7px}h2{font-size:18px;letter-spacing:-.3px}h3{font-size:15px}.tools{flex-wrap:wrap;gap:7px}.tools button{display:flex;align-items:center}.pill{font-size:12px;border-radius:30px;background:var(--t);color:var(--a);padding:5px 10px;font-weight:650}.grid,.split,.fields{display:grid;gap:16px;margin-top:19px;grid-template-columns:repeat(4,minmax(0,1fr))}.split{grid-template-columns:minmax(0,2fr) minmax(280px,1fr)}section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0;box-shadow:0 2px 4px #142c4003}.wide{margin-top:18px}.metric strong{overflow-wrap:anywhere;display:block;font-size:clamp(23px,2vw,33px);letter-spacing:-.8px;margin:10px 0 3px;font-variant-numeric:tabular-nums}.metric strong small{display:inline;font-size:13px;font-weight:500;letter-spacing:0}.metric .row{color:var(--mut);font-weight:550;gap:4px}.metric svg{color:var(--a)}.metric:first-child svg{color:var(--gold)}.good{color:var(--a)}.bad{color:var(--red)}.key{flex-wrap:wrap;font-size:12px;color:var(--mut);margin:16px 0 5px;gap:15px}.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-inline-end:5px}.chart text{direction:ltr}.chart{width:100%;height:245px;display:block;overflow:visible;direction:ltr}svg text{fill:var(--mut);font-size:11px}svg [data-i]{cursor:pointer}svg [data-i]:hover{fill:#8293ac22}.ring{width:158px;height:158px;border-radius:50%;display:grid;place-items:center;margin:14px auto}.ring div{background:var(--card);border-radius:50%;height:132px;width:132px;display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:27px;font-weight:700}.pair{padding:9px 0;border-top:1px solid var(--line);color:var(--mut);font-size:13px}.pair b{color:var(--ink)}.scroll{overflow:auto;margin-top:12px}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}th,td{padding:12px 10px;border-bottom:1px solid var(--line);text-align:end}th{font-size:12px;color:var(--mut);font-weight:550;background:var(--bg)}td:first-child,th:first-child{text-align:start}tr[data-m]{cursor:pointer}tbody tr:hover,tr.sel{background:var(--t)}.fields{grid-template-columns:repeat(auto-fit,minmax(178px,1fr))}label{display:flex;flex-direction:column;justify-content:space-between;gap:6px;color:var(--mut);font-size:13px}input{width:100%;color:var(--ink);cursor:text}p,footer{line-height:1.6;margin-top:13px}p{color:var(--mut)}summary{cursor:pointer}button.on,.primary{background:var(--a);color:var(--card)}.note{border-inline-start:4px solid var(--a);padding:12px 16px;background:var(--t);border-radius:8px;margin-top:16px;line-height:1.6}.mini{padding:5px 10px;font-size:13px}.tip{position:fixed;z-index:5;background:#11283d;color:white;pointer-events:none;border-radius:9px;padding:10px;line-height:1.7;box-shadow:0 4px 20px #0002;font-size:13px}
 @media(max-width:1150px){.grid{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}main{padding:20px}.ring{margin:16px auto}}
 @media(max-width:900px){aside{position:static;width:100%;padding:12px;display:block}.brand{padding:0 3px 10px;font-size:16px}.brand small{display:inline;margin-inline-start:5px}.brand svg{height:28px;width:28px}aside footer{display:none}nav{display:flex;overflow:auto;scrollbar-width:none}nav button{width:auto;padding:10px;gap:7px;margin:0}main{margin:0;padding:14px}section{padding:14px}.grid,.split,.fields{gap:10px;margin-top:12px}.metric{padding:12px}.metric strong{font-size:22px}.metric svg{width:17px}.metric .row{font-size:12px}small{font-size:12px}.tools{gap:5px}select,button{padding:8px}.chart{height:225px}.key{gap:8px}h2{font-size:16px}}
+@media(max-width:600px){
+  html{-webkit-text-size-adjust:100%}main{padding:10px}section{min-width:0;padding:12px}
+  header .tools{width:100%;justify-content:space-between}h1{font-size:22px}
+  select,input,button{min-height:44px;max-width:100%;font-size:16px}
+  .tools button.mini{min-height:44px;white-space:normal;justify-content:center;font-size:14px;flex:1 1 auto}
+  .day-picker select{width:100%;margin-bottom:10px}
+  .pair{align-items:baseline;gap:4px 10px;line-height:1.4}.pair span{flex:1 1 155px}.pair b{font-size:14px}
+  .metric strong{font-size:19px}.note,main p{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+  .note{padding:10px}.scroll{max-width:100%}nav button{flex:none}
+  .key{flex-wrap:wrap}.tip{max-width:88vw}.fields{grid-template-columns:minmax(0,1fr)}
+}
 </style>
 <aside><div class=brand id=brand></div><nav></nav></aside><main></main><div class=tip hidden></div>
 <script>
@@ -19,7 +30,7 @@ const launch = data.options.commissioned || '2000-01-01';
 let L = data.lang,
   P = 0,
   M = +data.today.slice(5, 7) - 1,
-  D = 0,
+  D = data.year===+data.today.slice(0,4)?+data.today.slice(8)-1:0,
   Y = data.year,
   S = 0,
   dark = data.dark,
@@ -104,15 +115,30 @@ function solar(m,d) {
   const target=key<data.today?data.pv[key]:data.forecast[key];
   const profile=data.profiles?.[key];
   const totalDay=sum(normal,g=>sum(g))/4;
-  const calibration=data.calibration||1;
+  const season=data.seasons?.[m];
+  const calibration=season?.energy??1;
   const scale=Number.isFinite(target)&&totalDay>0?target/totalDay:calibration;
   return cache[key]=normal.map((g,i)=>{
     const ref=sum(g);
     const predicted=Number.isFinite(profile?.[i])?profile[i]:ref*scale;
     const pv=Math.min(capacity,cl(predicted*weather));
-    return {ref,pv,bright:Math.min(capacity,sum(sunny[i])*calibration),
+    const bright=Math.min(capacity,sum(sunny[i]));
+    return {ref,pv,bright,expected:Math.min(capacity,bright*(season?.power??1)),
       g:g.map((v,k)=>pv*(ref?v/ref:groups[k].p/capacity))};
   });
+}
+
+function peakAt(values,field){
+  const i=values.reduce((best,v,j)=>v[field]>values[best][field]?j:best,0);
+  return {kw:values[i][field],time:String(i>>2).padStart(2,'0')+':'+['00','15','30','45'][i%4]};
+}
+function monthPeaks(m){
+  const rows=arr(days(m),d=>{
+    const values=solar(m,d);
+    return {physical:peakAt(values,'bright'),expected:peakAt(values,'expected'),actual:data.observed?.[iso(m,d)]};
+  });
+  const best=field=>rows.reduce((a,row,i)=>row[field]&&(!a||row[field].kw>a.kw)?{...row[field],day:i+1}:a,null);
+  return {rows,physical:best('physical'),expected:best('expected'),actual:best('actual')};
 }
 
 function total(rows) {
@@ -490,6 +516,29 @@ function wearInfo(){
    ' · 10 × '+N(c.wear,4)+' = '+cash(10*c.wear)+'<br>'+t('Ставка задаётся в разделе «Инвестиции и батарея». Это оценка затрат для сравнения стратегий. Поставщик электричества её не взимает.|Set the rate in Investment and battery. This cost estimate compares strategies. It is not a utility charge.|התעריף מוגדר בהשקעה וסוללה. זהו אומדן להשוואת תרחישים ולא חיוב של ספק החשמל.'));
 }
 
+function peakPanel(o,monthName){
+  const peaks=monthPeaks(M),row=peaks.rows[D],values=solar(M,D),s=data.seasons?.[M]||{};
+  const fmt=v=>!v?t('Нет замеров|No readings|אין מדידות'):N(v.kw,2)+' kW DC'+(v.kw>0?' · '+(v.day?v.day+' '+monthName+' · ':'')+v.time:'');
+  const lines=v=>pair('Расчётный пик в солнечный день|Physical sunny-day estimate|שיא מחושב ביום שמש',fmt(v.physical))+
+    pair('Солнечный пик с поправкой на мощность|Power-adjusted sunny peak|שיא שמש לאחר כיול הספק',fmt(v.expected))+
+    pair('Максимум по доступным замерам|Highest recorded interval|שיא לפי מדידות זמינות',fmt(v.actual));
+  const tune=(key)=>'× '+N(s[key]??1,3)+' · '+(s[key+'_days']||0)+' '+t('дн.|days|ימים');
+  const key=iso(M,D);
+  const origin=data.profiles?.[key]?'Прогноз погоды|Weather forecast|תחזית מזג אוויר':
+    Number.isFinite(key<data.today?data.pv[key]:data.forecast[key])?'Кривая из суточной энергии|Curve from daily energy|עקומה לפי אנרגיה יומית':'Климатическая модель|Climate model|מודל אקלים';
+  return panel(t('Пики за день|Daily peaks|שיאים יומיים')+' · '+(D+1)+' '+monthName,
+    '<div class="day-picker">'+sel(arr(days(M),i=>(i+1)+' '+monthName),D,'D=+this.value;render()')+'</div>'+
+    lines(row)+pair(t('Пик в энергобалансе|Balance peak|שיא במאזן')+' · '+t(origin),fmt(peakAt(values,'pv')))+
+    [15,20,25].map(k=>pair(t('В модели выше|Modeled time above|זמן במודל מעל')+' '+k+' kW',N(values.filter(x=>x.pv>k).length/4,2)+' '+t('ч|h|ש׳'))).join('')+
+    pair('Батарея приняла сверх лимита экспорта в модели|Modeled surplus captured|עודפים שנאגרו במודל',en(o.ds[D].rescued))+
+    note('Время местное, указано начало 15-минутного интервала. Замеры могут быть неполными. Солнечный пик служит ориентиром. Длительность и заряд рассчитаны по кривой энергобаланса.|Local time marks the start of a 15-minute average. Readings may be incomplete. Sunny peaks are references. Duration and charging use the balance curve.|השעה המקומית מציינת תחילת רבע שעה. ייתכנו מדידות חסרות. שיא השמש להשוואה בלבד. משך וטעינה לפי עקומת המאזן.'))+
+    panel(t('Пики за месяц|Monthly peaks|שיאים חודשיים')+' · '+monthName,
+      lines(peaks)+pair('Поправка мощности|Power factor for sunny peak|מקדם כיול הספק',tune('power'))+
+      pair('Поправка суточной энергии|Daily energy adjustment|כיול אנרגיה יומית',tune('energy'))+
+      pair('Исключено дней с вероятным ограничением|Days excluded for possible curtailment|ימים שהוחרגו עקב הגבלה אפשרית',N(s.excluded||0))+
+      note('Для каждой поправки нужно 3 дня измерений за этот календарный месяц любого года. До этого множитель равен 1. Прогноз интеграции уже откалиброван и используется без повторной поправки.|Each factor needs 3 days for this calendar month across years. Until then it stays at 1. The live forecast is already calibrated and is used as supplied.|לכל מקדם דרושים 3 ימים מאותו חודש על פני השנים. עד אז המקדם הוא 1. תחזית האינטגרציה כבר מכוילת ואין תיקון כפול.'));
+}
+
 function render() {
   document.documentElement.dir = L === 2 ? 'rtl' : 'ltr';
   document.documentElement.lang = ['ru', 'en', 'he'][L];
@@ -727,17 +776,16 @@ function render() {
         t('Меняется только расчёт. Счётчики и инвертор остаются без изменений.|Simulation only. Meters and inverter stay unchanged.|הדמיה בלבד ללא שינוי במונים או בממיר.')+'</small></div>';
   }
   if([1,3,6,7].includes(P)||surplusOnly&&[0,2,5].includes(P)){
-    const peak=Math.max(...arr(days(M),d=>Math.max(...solar(M,d).map(v=>v.bright))));
+    body+=peakPanel(o,mn[M]);
     const source=data.climate?'Open-Meteo '+data.climate.first+'–'+data.climate.last:
       t('Архив погоды недоступен. Упрощённая оценка при 25 °C.|Weather archive unavailable. Simplified estimate at 25 °C.|ארכיון מזג האוויר אינו זמין. אומדן לפי 25°C.');
     body+=panel(scenario+' · '+mn[M],
-      pair('Пик панелей в солнечный день до ограничений|Sunny day PV peak before limits|שיא ייצור ביום שמש לפני מגבלות',N(peak,1)+' kW DC')+
       pair('Максимальная мощность заряда в модели|Modeled peak charging power|שיא הספק טעינה במודל',N(Math.max(...o.detail.flat().map(h=>4*h.charge)),1)+' kW')+
       pair('Всего направлено на заряд за месяц|Total sent to storage this month|סך טעינה בחודש',en(o.charge))+
       pair('Из них без батареи пришлось бы ограничить|Of which otherwise curtailed|מתוך זה היה נקטם ללא סוללה',en(o.rescued))+
       pair('Потери из-за ограничений после заряда|Remaining curtailment|קיטום שנותר',en(o.loss))+
       pair('Выгода за месяц после износа батареи|Monthly benefit after battery wear|תועלת חודשית לאחר בלאי',cash(o.net))+
-      note(source+' · '+t('Поправка по данным станции|Site calibration|כיול המערכת')+' × '+N(data.calibration||1,3)+' · '+
+      note(source+' · '+
        t('Пик оценивается отдельно для солнечных дней. В расчёте месяца используются доступные показания выработки, прогноз и климатическая модель.|Sunny peak is a separate estimate. Monthly simulation uses available PV readings, forecast and climate model.|השיא מוערך בנפרד לימי שמש. החודש מחושב לפי מדידות ייצור זמינות, תחזית ומודל אקלים.')));
   }
   if([4,5,6,7,8].includes(P)) body+=wearInfo();

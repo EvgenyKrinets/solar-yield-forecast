@@ -242,7 +242,7 @@ const fs=require('node:fs');
    panel.panel={config:{...panel.panel.config,entry_id:'test'}};
    panel.hass={...panel.hass,language:'ru',callApi:async(method,path)=>{
      if(!path.includes('/balance/'))return {};
-     return {year:2026,today:'2026-12-15',hour:15,latitude:31,longitude:35,offset:Array(12).fill(2),
+     return {observed:{'2026-12-02':{kw:11.75,time:'12:30'}},year:2026,today:'2026-12-15',hour:15,latitude:31,longitude:35,offset:Array(12).fill(2),
        groups:[[48,30,180,32.16]],options:{commissioned:'2026-09-01',cost:100000,bat:30000,capacity:40,usable:36,eff:90,wear:.06,limit:10,load:38,annual:0,cap:15,inverter:25,fade:1},
        rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week1:true}),
        grid:{},saved:{},forecast:{},pv:{'2026-12-01':50},targets:Array(12).fill(1141.5)};
@@ -256,6 +256,18 @@ const fs=require('node:fs');
    await frame.locator('nav button').nth(i).click();
    assert.equal(await frame.locator('nav button.on').innerText(),await frame.locator('h1').innerText());
    assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
+   if(i===1){
+     const day=frame.locator('.day-picker select');
+     await day.selectOption('1');
+     assert.match(await frame.locator('.day-picker').locator('..').innerText(),/11,75 kW DC · 12:30/);
+     await day.selectOption('2');
+     assert.match(await frame.locator('.day-picker').locator('..').innerText(),/Нет замеров/);
+     const summary=frame.locator('section').filter({hasText:'Пики за месяц'});
+     const december=await summary.locator('b').first().innerText();
+     await frame.locator('header select').first().selectOption('6');
+     assert.notEqual(await summary.locator('b').first().innerText(),december);
+     await frame.locator('header select').first().selectOption('11');
+   }
    if(i===6){
      await frame.getByRole('button',{name:'Батарея',exact:true}).last().click();
      assert.match(await frame.locator('main').innerText(),/Лучшая из проверенных/);
@@ -278,11 +290,15 @@ const fs=require('node:fs');
  assert.equal(await frame.locator('html').getAttribute('dir'),'rtl');
  await frame.locator('header select').last().selectOption('1');
  assert.equal(await frame.locator('html').getAttribute('dir'),'ltr');
- for(const language of ['1','2']){
+ for(const [language,width] of [['0',320],['1',390],['2',430]]){
+   await page.setViewportSize({width,height:820});
+   assert.ok(await app.locator('main section button.action').evaluateAll(btns=>btns.length===2&&btns.every(b=>b.scrollWidth<=b.clientWidth+1&&b.clientHeight>=44)));
    await frame.locator('header select').last().selectOption(language);
    for(let i=0;i<9;i++){
      await frame.locator('nav button').nth(i).click();
-     assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity|[А-Яа-яЁё]/);
+     const overflow=await frame.locator('html').evaluate(el=>el.scrollWidth-el.clientWidth);
+     assert.ok(overflow<3,'Overflow '+overflow+' on page '+i+' width '+width);
+     if(language!=='0')assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity|[А-Яа-яЁё]/);
    }
  }
  assert.deepEqual(errors,[]);await browser.close();console.log('Browser: curves, readable fonts, responsive bars, hover, compact, invalid timestamps, refresh failure passed');

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from math import isfinite
 
 from .climate import climate_for
+from .seasonal import seasonal_report
 
 TARGETS = [
     1219.5,
@@ -183,8 +184,7 @@ async def report(coordinator, year):
         year=year,
         today=now.date().isoformat(),
         climate=await climate_for(coordinator, now.date()),
-        calibration=coordinator.factor if getattr(coordinator,"cal_days",0)>=3 else 1,
-        calibration_days=getattr(coordinator,"cal_days",0),
+        **seasonal_report(coordinator, year, now),
         profiles={
             day:[point["power_w"]/1000 for point in points]
             for day,points in data.get("power_profiles_by_date",{}).items()

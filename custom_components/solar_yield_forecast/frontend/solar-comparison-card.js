@@ -718,7 +718,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-10-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-11-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -762,7 +762,10 @@ class SolarYieldForecastPanel extends HTMLElement {
       .action:hover{background:var(--divider-color,#ddd)}.action:disabled{opacity:.55;cursor:wait}
       .action[hidden]{display:none}
       main{max-width:1280px;margin:0 auto;padding:20px;box-sizing:border-box}
-      @media(max-width:600px){header{padding:8px 8px 0}header strong{font-size:17px}.action{width:40px;padding:0;justify-content:center}.action span{display:none}main{padding:8px}}
+      @media(max-width:600px){header{padding:8px 8px 0}header strong{font-size:17px}header .action{width:44px;height:44px;padding:0;justify-content:center}header .action span{display:none}
+      header strong{min-width:0;overflow-wrap:anywhere}.actions{flex-shrink:0}
+      main section .action,main section select{flex:1 1 auto;min-height:44px;width:auto;padding:8px 10px;justify-content:center;font-size:16px;white-space:normal}
+      main section select{max-width:100px}main section iframe{min-width:0;max-width:100%}main{padding:8px}}
     </style><header><strong></strong><div class="actions"><button class="energy action"><ha-icon icon="mdi:scale-balance"></ha-icon><span></span></button><button class="settings action" type="button"><ha-icon icon="mdi:cog"></ha-icon><span></span></button></div></header><details style="margin:8px 16px;line-height:1.5"><summary style="cursor:pointer"></summary><p></p></details><main></main>`;
     this.shadowRoot.querySelector('.settings').addEventListener('click',()=>this._openSettings());
     this.addEventListener('solar-language-changed',()=>this._sync());
@@ -799,11 +802,12 @@ class SolarYieldForecastPanel extends HTMLElement {
     pane.hidden=false;pane.style.display='flex';this._card.style.display='none';
     pane.replaceChildren(close,choose,refresh,status);
     refresh.onclick=()=>this._loadBalance(choose.value||year);
+    choose.setAttribute('aria-label',translate('Year|Год|שנה'));
     choose.onchange=refresh.onclick;
     status.textContent='…';
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.10.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.11.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');

@@ -27,6 +27,7 @@ from .forecast_ledger import capture, score, evening_pending, retry_delay
 from .freshness import usable_forecast
 from .robust import learn_profile
 from .power_archive import PowerArchive
+from .seasonal import update_days
 _LOGGER = logging.getLogger(__name__)
 
 class WeatherRequestError(ClientError):
@@ -80,6 +81,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         self.weather_error = None
         self._active_update_stage = None
         self.power_archive=PowerArchive()
+        self.seasonal_days = {}
         self._last_store_schedule=None
 
     async def async_initialize(self):
@@ -93,6 +95,8 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         if data.get('power_archive_signature')==self._archive_signature():
             self.power_archive=PowerArchive(data.get('power_archive'),now)
         daily_sensor = self.config.get("daily_sensor", DEFAULT_DAILY_SENSOR)
+        if data.get("seasonal_signature") == self._seasonal_signature():
+            self.seasonal_days = data.get("seasonal_days") or {}
         stored_sensor = data.get("actuals_sensor")
         same_energy_source = stored_sensor in (None, daily_sensor)
         for day, value in (data.get("actuals", {}) if same_energy_source else {}).items():
@@ -291,6 +295,10 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
             "time_zone": self.time_zone,
         }, sort_keys=True, separators=(",", ":"))
 
+    def _seasonal_signature(self):
+        return [self._archive_signature(), self.config.get("daily_sensor", DEFAULT_DAILY_SENSOR),
+                self.config.get("balance", {}).get("temp_loss", 0)]
+
     def _archive_signature(self):
         values=json.loads(self._shape_signature())
         values.pop('profile_version',None)
@@ -437,9 +445,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
                 "start_date": archive_start.isoformat(),
                 "end_date": archive_end.isoformat(),
             })
-            self.factor, self.cal_days, self.training_error = calibration(
-                self.actuals, self.archive_rows, today.isoformat(), self.tz
-            )
+            self._update_seasonal()
         except (ClientError, asyncio.TimeoutError, ValueError, KeyError) as exc:
             self._archive_error = str(exc) or type(exc).__name__
             _LOGGER.warning("Historical Open-Meteo unavailable; keeping calibration: %s", exc)
@@ -448,12 +454,27 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         today = now.astimezone(self.tz).date().isoformat()
         return float(self.actuals[today]) if today in self.actuals else None
 
+    def _update_seasonal(self):
+        self.seasonal_days = update_days(
+            self.seasonal_days, self.power_archive.bins, self.archive_rows,
+            self.actuals, datetime.now(self.tz), self.tz
+        )
+
+        if self.archive_rows:
+            eligible = {day: value for day, value in self.actuals.items()
+                        if not self.seasonal_days.get(day, {}).get("limited")}
+            self.factor, self.cal_days, self.training_error = calibration(
+                eligible, self.archive_rows, datetime.now(self.tz).date().isoformat(), self.tz
+            )
+
     def _persist(self,force=False):
         current=time.monotonic()
         if not force and self._last_store_schedule is not None and current-self._last_store_schedule<180:
             return
         self._last_store_schedule=current
         self.store.async_delay_save(lambda: {
+            'seasonal_signature': self._seasonal_signature(),
+            'seasonal_days': self.seasonal_days,
             'power_archive':self.power_archive.snapshot(),
             'power_archive_signature':self._archive_signature(),
             "actuals": self.actuals,
@@ -651,13 +672,18 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
                     _LOGGER.warning('Recorder history read failed; using measured archive: %s',recorder_error)
             self.power_archive.flush(now.timestamp())
             self.power_archive.merge_recorder(hours,now.timestamp())
+            self._update_seasonal()
             measured={**self.power_archive.bins}
             for stamp,row in hours.items():
                 if row[1]>=measured.get(stamp,[0,0])[1]:
                     measured[stamp]=row
             weather={int(row['end']):row for row in quarter_weather_rows(self.archive_rows)}
             weather.update({int(row['end']):row for row in self.forecast_rows})
-            candidate, report = learn_profile(measured,list(weather.values()),self.factor,today,self.tz,self.shape_factors)
+            training = [row for row in weather.values()
+                        if not self.seasonal_days.get(day_of_hour(
+                            row["end"], row.get("interval_seconds", 900), self.tz
+                        ), {}).get("limited")]
+            candidate, report = learn_profile(measured,training,self.factor,today,self.tz,self.shape_factors)
             report['power_archive_intervals']=len(self.power_archive.bins)
             report['recorder_error']=recorder_error
             if candidate:

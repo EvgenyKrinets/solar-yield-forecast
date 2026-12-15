@@ -161,3 +161,39 @@ def test_configurable_panel_temperature_loss():
     auto = estimate_kw(1000, 35, 8, panel)
     assert auto == estimate_kw(1000, 35, 8, dict(panel, temp_loss=0.26))
     assert auto > estimate_kw(1000, 35, 8, dict(panel, temp_loss=0.4))
+
+
+def test_seasonal_peak_calibration_and_archive_retention():
+    from solar_yield_forecast.seasonal import update_days, seasonal_report
+    tz = ZoneInfo("UTC")
+    now = datetime(2026, 12, 15, tzinfo=tz)
+    weather, bins, totals = [], {}, {}
+    for n in range(1, 6):
+        day = datetime(2026, 11, n, tzinfo=tz)
+        totals[day.date().isoformat()] = 80
+        for i in range(96):
+            t = int(day.timestamp()) + i * 900
+            kw = 10 if 28 <= i < 68 else 0
+            weather.append(dict(end=t+900, interval_seconds=900, kw=kw))
+            if n != 5:
+                bins[t] = [kw * (.7 if n == 4 else .96) / 4, 900]
+    saved = update_days({}, bins, weather, totals, now, tz)
+    site = SimpleNamespace(seasonal_days=update_days(saved, {}, [], {}, now, tz))
+    report = seasonal_report(site, 2026, now)
+    assert report["observed"]["2026-11-01"] == {"kw": 9.6, "time": "07:00"}
+    assert report["observed"]["2026-11-04"]["kw"] == 7
+    assert report["seasons"][10] == dict(energy=.8, power=.96, energy_days=4,
+                                        power_days=3, excluded=1)
+    assert report["seasons"][6]["power"] == report["seasons"][6]["energy"] == 1
+    assert not seasonal_report(site, 2027, now)["observed"]
+    assert not update_days(saved, {}, [], {}, now+timedelta(days=740), tz)
+
+
+def test_short_sample_is_not_a_peak_or_a_seasonal_correction():
+    from solar_yield_forecast.seasonal import observed_peaks, seasonal_report
+    tz = ZoneInfo("Asia/Jerusalem")
+    now = datetime(2026, 12, 15, tzinfo=tz)
+    assert not observed_peaks({int(now.timestamp()): [4, 90]}, tz)
+    site = SimpleNamespace(seasonal_days={"2026-12-01": {"energy": .835, "power": .7}})
+    month = seasonal_report(site, 2026, now)["seasons"][11]
+    assert month["energy"] == month["power"] == 1

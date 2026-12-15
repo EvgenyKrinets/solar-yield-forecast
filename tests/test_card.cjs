@@ -213,7 +213,7 @@ function balanceModel(){
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
    options:{load:38,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus})',{fixture},{timeout:2000});
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -284,9 +284,9 @@ test('site peak uses climate, orientation and heat. Forecast is calibrated only 
  function peak(temp,az,calibration=1){
    const {solar,data,c}=balanceModel();
    data.climate={months:Array(12).fill({normal:[6,temp,10],sunny:[8,temp,10]})};
-   data.calibration=calibration;
+   data.seasons=Array(12).fill({power:calibration,energy:.75});
    c.groups[0][2]=az;
-   return Math.max(...solar(6,0).map(v=>v.bright));
+   return Math.max(...solar(6,0).map(v=>v.expected));
  }
  assert.ok(peak(25,290)>peak(40,290));
  assert.notEqual(peak(35,290),peak(35,180));
@@ -296,4 +296,21 @@ test('site peak uses climate, orientation and heat. Forecast is calibrated only 
  data.profiles={'2026-12-16':Array(96).fill(0)};
  data.profiles['2026-12-16'][50]=19;
  assert.equal(solar(11,15)[50].pv,19);
+});
+
+test('monthly peak is independent from daily energy calibration and date selector',()=>{
+ const {data,monthPeaks,solar}=balanceModel();
+ data.calibration=.835;
+ data.seasons=Array.from({length:12},()=>({power:1,energy:1}));
+ data.seasons[11]={power:.94,energy:.835};
+ data.observed={'2026-07-02':{kw:22,time:'13:15'}};
+ const july=monthPeaks(6), winter=monthPeaks(11);
+ assert.equal(july.expected.kw,july.physical.kw);
+ assert.ok(july.physical.kw>winter.physical.kw);
+ assert.equal(winter.expected.kw,winter.physical.kw*.94);
+ assert.equal(july.actual.day,2);
+ assert.equal(july.rows[0].actual,undefined);
+ assert.notEqual(july.rows[0].physical.kw,july.rows[25].physical.kw);
+ assert.equal(solar(11,0)[48].pv,solar(11,0)[48].ref*.835);
+ assert.equal(solar(6,0)[48].pv,solar(6,0)[48].ref);
 });
