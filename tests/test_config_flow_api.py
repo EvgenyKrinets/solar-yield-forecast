@@ -88,3 +88,54 @@ def test_home_assistant_location_is_default_and_manual_fallback_remains() -> Non
     assert "CONF_MANUAL_COORDINATES" in source
     assert 'step_id="user"' in source
     assert 'step_id="init"' in source
+
+
+def test_confirm_saves_each_section_before_returning_to_menu():
+    """Exercise the options methods with HA's synchronous entry update contract."""
+    import asyncio
+    from types import SimpleNamespace
+    from test_model import BASE
+    from solar_yield_forecast.balance import METERS, settings
+
+    cls = _class(ast.parse(CONFIG_FLOW.read_text()), "SolarYieldOptionsFlow")
+    cls.bases = []
+    env = {"settings": settings, "METERS": METERS, "CONF_PANEL_GROUPS": "panel_groups"}
+    exec(compile(ast.Module([cls], type_ignores=[]), str(CONFIG_FLOW), "exec"), env)
+    flow = env["SolarYieldOptionsFlow"]()
+    entry = SimpleNamespace(data={"daily_sensor": "sensor.original"},
+                            options={"site_name": "roof", "balance": {"target1": 800}})
+    flow.config_entry = entry
+    flow.async_show_menu = lambda **kwargs: kwargs
+    def update(item, *, options):
+        assert item is entry
+        item.options = options
+    flow.hass = SimpleNamespace(config_entries=SimpleNamespace(async_update_entry=update))
+    menu = asyncio.run(flow.async_step_init())
+    assert menu["step_id"] == "init"
+    economics = dict(cost=90000, bat=30000, capacity=40, usable=36, commissioned="2026-01-01")
+    assert asyncio.run(flow.async_step_economics(economics)) == menu
+    assert entry.options["balance"]["usable"] == 36
+    assert asyncio.run(flow.async_step_targets({"target2": 900})) == menu
+    assert asyncio.run(flow.async_step_meters({"grid_import": "sensor.in"})) == menu
+    assert flow._balance["target1"] == 800
+    assert flow._balance["target2"] == 900
+    assert flow._balance["cost"] == 90000
+    assert flow._balance["grid_import"] == "sensor.in"
+    assert entry.options["site_name"] == "roof"
+    flow._site = {"site_name": "west"}
+    flow._groups = [{"count": 5}]
+    assert asyncio.run(flow.async_step_summary({})) == menu
+    assert entry.options["site_name"] == "west"
+    assert entry.options["balance"]["cost"] == 90000
+    assert entry.data == {"daily_sensor": "sensor.original"}
+
+
+def test_all_fields_have_localized_help():
+    import json
+    folder = CONFIG_FLOW.parent
+    for path in [folder / "strings.json", *(folder / "translations").glob("*.json")]:
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        for section in ("config", "options"):
+            for step in catalog[section]["step"].values():
+                for key in step.get("data", {}):
+                    assert step["data_description"][key].strip(), (path, key)

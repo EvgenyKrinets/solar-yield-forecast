@@ -1,7 +1,7 @@
-## 1.8.0 · Energy balance / Энергобаланс / מאזן אנרגיה
+## 1.8.1 · Настройки / Settings / הגדרות
 
-- **RU** — В панели Solar Forecast администратору доступен энергобаланс с историей, сравнением выработки, месячными нормативами, доплатой Urban, штрафами, расходами, батареей, сценариями и окупаемостью. Настройте счётчики энергии, цены по месяцам, скидку и инвестиции через параметры интеграции. Существующую запись и сенсоры выработки сохраните. Формат локального архива не менялся. Управления инвертором нет.
-- **EN** — Open Energy balance as administrator. Configure separate grid and battery meters, monthly export targets, dated prices, discount hours and costs. Compare saved readings, export bonuses, penalties, battery use and payback scenarios. Keep the existing entry and PV sensors. No storage migration or inverter control.
-- **HE** — מנהלי מערכת יכולים לפתוח את מאזן האנרגיה, להגדיר מונים נפרדים, יעדי יצוא, תעריפים לפי חודש, שעות הנחה ועלויות, ולהשוות בין תרחישים. יש לשמור על רשומת האינטגרציה וחיישני הייצור הקיימים. אין שינוי בפורמט הארכיון ואין שליטה בממיר.
+- **RU** — Под каждым полем настройки добавлено пояснение. Подтверждение сохраняет раздел и возвращает в меню. В мастере станции сохранение происходит после итогового подтверждения. Меню можно закрыть крестиком.
+- **EN** — All setup and options fields now have inline help. Confirming a section saves it and returns to the options menu. The site wizard saves after final confirmation. Close the menu with ×.
+- **HE** — נוספו הסברים לכל שדות ההגדרה. אישור שומר את השינויים ומחזיר לתפריט. באשף הגדרת האתר השמירה מתבצעת באישור הסופי. לסגירה לחצו על ×.
 
-Update the entire integration folder and restart Home Assistant. Refresh the browser. Hourly Recorder sums are required for grid settlement. Missing readings do not trigger penalties. Review the README before interpreting estimates.
+Update through HACS and restart Home Assistant. Keep the existing integration entry. No forecast storage or calculation changes.

@@ -358,10 +358,18 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         self._balance = settings(current)
         return self.async_show_menu(step_id="init", menu_options=["site", "meters", "rates", "targets", "economics"])
 
-    def _save_balance(self, values):
-        return self.async_create_entry(title="", data={
-            **self.config_entry.options, "balance": {**self._balance, **values}
-        })
+    async def _save_section(self, changes):
+        """Commit one section immediately and keep this options flow open."""
+        entry = self.config_entry
+        self.hass.config_entries.async_update_entry(
+            entry, options={**entry.options, **changes}
+        )
+        return await self.async_step_init()
+
+    async def _save_balance(self, values):
+        # Merge with the latest options, including other sections just saved.
+        current = settings({**self.config_entry.data, **self.config_entry.options})
+        return await self._save_section({"balance": {**current, **values}})
 
     async def async_step_meters(self, user_input=None):
         errors = {}
@@ -370,7 +378,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
             if len(set(ids)) != len(ids):
                 errors["base"] = "duplicate_meter"
             else:
-                return self._save_balance({k:user_input.get(k) for k in METERS})
+                return await self._save_balance({k:user_input.get(k) for k in METERS})
         fields = {}
         for key in METERS:
             value = self._balance.get(key)
@@ -387,7 +395,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         if user_input is not None:
             record = dict(user_input)
             start = date.fromisoformat(record.pop("effective")).replace(day=1).isoformat()
-            return self._save_balance({"rates": {**self._balance.get("rates",{}), start:record}})
+            return await self._save_balance({"rates": {**self._balance.get("rates",{}), start:record}})
         fields = {vol.Required("effective",default=month):selector.DateSelector()}
         for k,v in current.items():
             fields[vol.Required(k, default=v)] = (
@@ -397,7 +405,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
 
     async def async_step_targets(self, user_input=None):
         if user_input is not None:
-            return self._save_balance(user_input)
+            return await self._save_balance(user_input)
         return self.async_show_form(step_id="targets",data_schema=vol.Schema({
             vol.Required(k,default=self._balance[k]):_number(0.01,10000000,"any","kWh")
             for k in (f"target{i}" for i in range(1,13))
@@ -409,7 +417,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
             if user_input["usable"] > user_input["capacity"] or user_input["bat"] > user_input["cost"]:
                 errors["base"] = "invalid_balance"
             else:
-                return self._save_balance(user_input)
+                return await self._save_balance({"commissioned": None, **user_input})
         values = user_input or self._balance
         fields = {vol.Optional("commissioned",description={"suggested_value":values["commissioned"]})
                   if values.get("commissioned") else vol.Optional("commissioned"):selector.DateSelector()}
@@ -494,9 +502,8 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
 
     async def async_step_summary(self, user_input=None):
         if user_input is not None:
-            return self.async_create_entry(
-                title="",
-                data={**self.config_entry.options, **self._site, CONF_PANEL_GROUPS: self._groups},
+            return await self._save_section(
+                {**self._site, CONF_PANEL_GROUPS: self._groups}
             )
         return self.async_show_form(
             step_id="summary",

@@ -8,6 +8,11 @@
           "daily_sensor": "Daily PV yield sensor (kWh, resets each day)",
           "dc_power_sensor": "Current PV power sensor (W or kW)",
           "location_method": "System location"
+        },
+        "data_description": {
+          "daily_sensor": "Daily PV production in kWh. Choose a counter that resets daily. Changing it affects available training history.",
+          "dc_power_sensor": "Live total PV power in W or kW. Used for the graph and for learning the daily production curve.",
+          "location_method": "Use the home location, search by city or enter site coordinates manually. Weather forecasts use this location."
         }
       },
       "location": {
@@ -15,6 +20,9 @@
         "description": "Select the correct city or area. Coordinates and the IANA time zone will be saved automatically.",
         "data": {
           "location_result": "Matching location"
+        },
+        "data_description": {
+          "location_result": "Check the region and coordinates to distinguish places with the same name."
         }
       },
       "manual": {
@@ -25,6 +33,12 @@
           "latitude": "Latitude",
           "longitude": "Longitude",
           "time_zone": "IANA time zone (for example Europe/Berlin)"
+        },
+        "data_description": {
+          "site_name": "Display name for this installation.",
+          "latitude": "Latitude in degrees. Positive north of the equator and negative south.",
+          "longitude": "Longitude in degrees. Positive east of Greenwich and negative west.",
+          "time_zone": "IANA site time zone, for example Asia/Jerusalem. Sets day boundaries and discount hours."
         }
       },
       "group": {
@@ -37,6 +51,14 @@
           "tilt": "Tilt from horizontal",
           "azimuth": "Azimuth clockwise from north",
           "add_another": "Add another panel group"
+        },
+        "data_description": {
+          "group_name": "Name a group with the same tilt and orientation, for example West roof.",
+          "panel_count": "Number of panels in this group only. Count each panel once.",
+          "panel_power_w": "Rated power of a single panel in watts. For a 670 W panel enter 670.",
+          "tilt": "Angle from horizontal. A flat panel is 0° and a vertical panel is 90°.",
+          "azimuth": "Panel facing direction clockwise from north. East 90°, south 180°, west 270°.",
+          "add_another": "Select to add a group with a different rating, tilt or orientation."
         }
       },
       "summary": {
@@ -48,6 +70,9 @@
         "description": "Type a country name and choose a match. Confirm to open the searchable city picker. The first use downloads the GeoNames city catalogue.",
         "data": {
           "country": "Country"
+        },
+        "data_description": {
+          "country": "Select the installation country to narrow the city list."
         }
       },
       "city_result": {
@@ -56,6 +81,10 @@
         "data": {
           "city": "City and coordinates",
           "search_again": "Change country or search"
+        },
+        "data_description": {
+          "city": "Choose the nearest city and check the coordinates before saving.",
+          "search_again": "Select to search for a different location."
         }
       },
       "city_confirm": {
@@ -63,6 +92,9 @@
         "description": "**{site_name}**\n\nLatitude: **{latitude}**\n\nLongitude: **{longitude}**\n\nTime zone: **{time_zone}**",
         "data": {
           "search_again": "Choose another city"
+        },
+        "data_description": {
+          "search_again": "Select to search for a different location."
         }
       },
       "city_picker": {
@@ -71,6 +103,10 @@
         "data": {
           "city": "City — start typing",
           "search_again": "Change country"
+        },
+        "data_description": {
+          "city": "Choose the nearest city and check the coordinates before saving.",
+          "search_again": "Select to search for a different location."
         }
       }
     },
@@ -92,6 +128,9 @@
         "description": "Select the correct city or area. Coordinates and time zone will be updated automatically.",
         "data": {
           "location_result": "Matching location"
+        },
+        "data_description": {
+          "location_result": "Check the region and coordinates to distinguish places with the same name."
         }
       },
       "manual": {
@@ -102,6 +141,12 @@
           "latitude": "Latitude",
           "longitude": "Longitude",
           "time_zone": "IANA time zone"
+        },
+        "data_description": {
+          "site_name": "Display name for this installation.",
+          "latitude": "Latitude in degrees. Positive north of the equator and negative south.",
+          "longitude": "Longitude in degrees. Positive east of Greenwich and negative west.",
+          "time_zone": "IANA site time zone, for example Asia/Jerusalem. Sets day boundaries and discount hours."
         }
       },
       "group": {
@@ -115,6 +160,15 @@
           "azimuth": "Azimuth clockwise from north",
           "include_group": "Keep this group",
           "add_another": "Add another group after the existing groups"
+        },
+        "data_description": {
+          "group_name": "Name a group with the same tilt and orientation, for example West roof.",
+          "panel_count": "Number of panels in this group only. Count each panel once.",
+          "panel_power_w": "Rated power of a single panel in watts. For a 670 W panel enter 670.",
+          "tilt": "Angle from horizontal. A flat panel is 0° and a vertical panel is 90°.",
+          "azimuth": "Panel facing direction clockwise from north. East 90°, south 180°, west 270°.",
+          "include_group": "Clear to exclude this group from the configuration after final confirmation.",
+          "add_another": "Select to add a group with a different rating, tilt or orientation."
         }
       },
       "summary": {
@@ -126,6 +180,9 @@
         "description": "Type a country name and choose a match. Confirm to open the searchable city picker. The first use downloads the GeoNames city catalogue.",
         "data": {
           "country": "Country"
+        },
+        "data_description": {
+          "country": "Select the installation country to narrow the city list."
         }
       },
       "city_result": {
@@ -134,6 +191,10 @@
         "data": {
           "city": "City and coordinates",
           "search_again": "Change country or search"
+        },
+        "data_description": {
+          "city": "Choose the nearest city and check the coordinates before saving.",
+          "search_again": "Select to search for a different location."
         }
       },
       "city_confirm": {
@@ -141,6 +202,9 @@
         "description": "**{site_name}**\n\nLatitude: **{latitude}**\n\nLongitude: **{longitude}**\n\nTime zone: **{time_zone}**",
         "data": {
           "search_again": "Choose another city"
+        },
+        "data_description": {
+          "search_again": "Select to search for a different location."
         }
       },
       "city_picker": {
@@ -149,6 +213,10 @@
         "data": {
           "city": "City — start typing",
           "search_again": "Change country"
+        },
+        "data_description": {
+          "city": "Choose the nearest city and check the coordinates before saving.",
+          "search_again": "Select to search for a different location."
         }
       },
       "site": {
@@ -158,6 +226,11 @@
           "daily_sensor": "Daily PV yield sensor",
           "dc_power_sensor": "Current PV power sensor",
           "location_method": "System location"
+        },
+        "data_description": {
+          "daily_sensor": "Daily PV production in kWh. Choose a counter that resets daily. Changing it affects available training history.",
+          "dc_power_sensor": "Live total PV power in W or kW. Used for the graph and for learning the daily production curve.",
+          "location_method": "Use the home location, search by city or enter site coordinates manually. Weather forecasts use this location."
         }
       },
       "init": {
@@ -178,6 +251,12 @@
           "grid_import": "Grid import",
           "battery_in": "Battery charge",
           "battery_out": "Battery discharge"
+        },
+        "data_description": {
+          "grid_export": "Energy sent to the grid in kWh. Used for target completion, Urban bonus and shortfall penalties.",
+          "grid_import": "Total energy purchased from the grid. Costs follow the discount schedule. Imports never reduce credited exports.",
+          "battery_in": "Energy charged from solar and grid in kWh. Select a charge energy counter, not the percentage of charge.",
+          "battery_out": "Energy discharged in kWh, used for cycle and wear estimates. An instantaneous power reading in watts cannot be used."
         }
       },
       "rates": {
@@ -199,6 +278,23 @@
           "week4": "Thursday",
           "week5": "Friday",
           "week6": "Saturday"
+        },
+        "data_description": {
+          "effective": "Choose any date in the first month of the new prices and schedule. This replaces the entry for that month until the next rate change.",
+          "night": "Purchase price per kWh during discounted hours. For 53 agorot enter 0.53 ₪.",
+          "day": "Price per kWh outside discounted hours and throughout unselected days.",
+          "price": "Base payment for every exported kWh, including surplus. Exclude the Urban bonus.",
+          "bonus": "Extra payment per exported kWh up to the monthly target. A ₪0.48 base plus ₪0.06 gives ₪0.54 within the target.",
+          "fine": "Penalty per missing kWh of export. A 100 kWh shortfall at ₪0.10 costs ₪10.",
+          "start": "First discounted hour in site time. Enter 23 to start at 23:00. For overnight periods set the start later than the end.",
+          "end": "Standard pricing resumes at this hour. An end of 7 discounts through 06:59. Equal start and end hours disable discounts.",
+          "week0": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
+          "week1": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
+          "week2": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
+          "week3": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
+          "week4": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
+          "week5": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
+          "week6": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies."
         }
       },
       "targets": {
@@ -217,11 +313,25 @@
           "target10": "October",
           "target11": "November",
           "target12": "December"
+        },
+        "data_description": {
+          "target1": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target2": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target3": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target4": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target5": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target6": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target7": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target8": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target9": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target10": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target11": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over.",
+          "target12": "Required grid export in kWh for this month each year. Imports do not reduce exports. Surplus does not carry over."
         }
       },
       "economics": {
         "title": "Investment and battery",
-        "description": "Scenario parameters only. Total investment includes storage. Zero hides payback.",
+        "description": "These values affect calculations only and do not change inverter settings. Confirm to save and return to the menu.",
         "data": {
           "commissioned": "Commissioning date",
           "cost": "Total investment ₪",
@@ -236,6 +346,21 @@
           "load": "Load kWh/day",
           "fade": "Annual benefit decrease %",
           "annual": "Upkeep ₪/year"
+        },
+        "data_description": {
+          "commissioned": "First day of operation. Reports and payback start here. The report omits the final penalty for a partial first month.",
+          "cost": "Total paid for panels, inverter, battery, installation and one-time extras such as a washing system. Enter 0 to hide payback.",
+          "bat": "Battery share of the total investment. Used to compare payback with and without storage. This amount is counted only once.",
+          "eff": "Energy recovered after charging and discharging. At 90% efficiency, 10 kWh in gives about 9 kWh out.",
+          "wear": "Estimated extra wear per kWh discharged. At ₪0.06, discharging 10 kWh costs ₪0.60 in the strategy comparison. Enter 0 to exclude wear.",
+          "cap": "Maximum instantaneous power delivered to the grid. A 15 kW limit allows up to 15 kWh per hour. Simulation only.",
+          "inverter": "Rated AC output of the inverter. For an SH25T enter 25 kW. Panel capacity comes from the panel groups.",
+          "capacity": "Total rated capacity of all modules. Eight 5 kWh modules give 40 kWh. Used to count equivalent full cycles.",
+          "usable": "Energy between the minimum and maximum charge levels. For 40 kWh operated from 10% to 100%, enter 36 kWh. Efficiency losses are applied separately.",
+          "limit": "Simulated charge and discharge power limit. If limits differ, use the lower one for a conservative estimate. Night charging is also capped at 6 kW.",
+          "load": "Average daily household usage from all sources, including normal EV charging and energy supplied by solar and storage. The model spreads it across the day.",
+          "fade": "Yearly decline in modeled payback benefit. At 1%, a ₪10,000 first-year benefit becomes ₪9,900 in year two. Enter 0 for a constant benefit.",
+          "annual": "Recurring yearly costs such as washing water and servicing, allocated by day. Exclude initial equipment and installation costs."
         }
       }
     },
