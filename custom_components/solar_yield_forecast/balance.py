@@ -3,6 +3,8 @@
 from datetime import datetime, timedelta, timezone
 from math import isfinite
 
+from .climate import climate_for
+
 TARGETS = [
     1219.5,
     1300.5,
@@ -39,7 +41,7 @@ MODEL = dict(
     limit=10,
     charge_kw=28,
     load=38,
-    peak_dc=0,
+    temp_loss=0,
     noon_load=0,
     fade=1,
     annual=0,
@@ -180,6 +182,20 @@ async def report(coordinator, year):
     return dict(
         year=year,
         today=now.date().isoformat(),
+        climate=await climate_for(coordinator, now.date()),
+        calibration=coordinator.factor if getattr(coordinator,"cal_days",0)>=3 else 1,
+        calibration_days=getattr(coordinator,"cal_days",0),
+        profiles={
+            day:[point["power_w"]/1000 for point in points]
+            for day,points in data.get("power_profiles_by_date",{}).items()
+            if day.startswith(prefix) and day>=now.date().isoformat()
+            and not coordinator.weather_error and len(points)==96
+        },
+        day_offsets={
+            (first+timedelta(days=i)).date().isoformat():
+            (first+timedelta(days=i,hours=12)).utcoffset().total_seconds()/3600
+            for i in range((datetime(year+1,1,1,tzinfo=tz)-first).days)
+        },
         hour=now.hour,
         offset=[
             datetime(year, i, 15, 12, tzinfo=tz).utcoffset().total_seconds() / 3600

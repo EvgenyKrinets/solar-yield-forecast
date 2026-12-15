@@ -337,7 +337,7 @@
           "cost": "Total investment ₪",
           "bat": "Battery ₪",
           "eff": "Round-trip efficiency %",
-          "wear": "Wear ₪/kWh",
+          "wear": "Battery wear cost per discharged kWh, ₪",
           "cap": "Export cap kW",
           "inverter": "Inverter kW",
           "capacity": "Battery kWh",
@@ -346,9 +346,9 @@
           "load": "Load kWh/day",
           "fade": "Annual benefit decrease %",
           "annual": "Upkeep ₪/year",
-          "peak_dc": "Summer PV peak DC, kW",
           "noon_load": "Home load 11:00–15:00, kW",
-          "charge_kw": "Available charging power, kW"
+          "charge_kw": "Available charging power, kW",
+          "temp_loss": "Power loss from heat, %/°C"
         },
         "data_description": {
           "commissioned": "First day of operation. Reports and payback start here. The report omits the final penalty for a partial first month.",
@@ -364,9 +364,9 @@
           "load": "Average daily household usage from all sources, including normal EV charging and energy supplied by solar and storage. The model spreads it across the day.",
           "fade": "Yearly decline in modeled payback benefit. At 1%, a ₪10,000 first-year benefit becomes ₪9,900 in year two. Enter 0 for a constant benefit.",
           "annual": "Recurring yearly costs such as washing water and servicing, allocated by day. Exclude initial equipment and installation costs.",
-          "peak_dc": "Enter an observed peak such as 26 for summer days without readings or forecasts. Zero keeps the geometry model. The AC limit applies separately.",
           "noon_load": "For example 2 kW during peak hours. Remaining daily energy is distributed over other hours. Zero uses the default profile. Meter readings are unchanged.",
-          "charge_kw": "Power the battery can accept. With 28 kW available and 9 kW of solar surplus, up to 9 kW charges the battery. Simulation only. Zero disables simulated charging."
+          "charge_kw": "Power the battery can accept. With 28 kW available and 9 kW of solar surplus, up to 9 kW charges the battery. Simulation only. Zero disables simulated charging.",
+          "temp_loss": "Enter the magnitude of the Pmax temperature coefficient from the panel datasheet. Enter 0.26 for −0.26%/°C. Zero assumes 0.26 for 670 W modules and 0.35 otherwise. Wattage alone does not determine this value."
         }
       }
     },

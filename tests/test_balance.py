@@ -125,3 +125,39 @@ def test_charge_available_independent_of_legacy_discharge_setting():
     assert values["limit"] == 7 and values["charge_kw"] == 28
     assert "charge_kw" not in old["balance"]
     assert settings({"balance": {"charge_kw": 0}})["charge_kw"] == 0
+
+
+def test_climate_samples_conversion_high_days_and_outage():
+    from solar_yield_forecast.climate import summarize, climate_for
+
+    daily = dict(time=[], shortwave_radiation_sum=[], temperature_2m_max=[], wind_speed_10m_max=[])
+    for year in range(2021, 2026):
+        for month in range(1, 13):
+            for day in range(1, 26):
+                daily["time"].append(f"{year}-{month:02d}-{day:02d}")
+                daily["shortwave_radiation_sum"].append(28.8 if day <= 5 else 18)
+                daily["temperature_2m_max"].append(32)
+                daily["wind_speed_10m_max"].append(14)
+    result = summarize({"daily": daily}, 2021, 2025)
+    assert len(result["months"]) == 12
+    assert result["months"][0] == {"normal": [5.6, 32, 14], "sunny": [8, 32, 14]}
+    calls = []
+
+    def offline(*args, **kwargs):
+        calls.append(kwargs)
+        raise OSError("offline")
+
+    site = SimpleNamespace(config={"latitude": 31, "longitude": 35},
+                           time_zone="Asia/Jerusalem", session=SimpleNamespace(get=offline))
+    for _ in range(2):
+        assert asyncio.run(climate_for(site, datetime(2026, 8, 1).date())) is None
+    assert len(calls) == 1
+    assert calls[0]["params"]["start_date"] == "2021-01-01"
+
+
+def test_configurable_panel_temperature_loss():
+    from solar_yield_forecast.model import estimate_kw
+    panel = {"count": 1, "panel_power_w": 670}
+    auto = estimate_kw(1000, 35, 8, panel)
+    assert auto == estimate_kw(1000, 35, 8, dict(panel, temp_loss=0.26))
+    assert auto > estimate_kw(1000, 35, 8, dict(panel, temp_loss=0.4))

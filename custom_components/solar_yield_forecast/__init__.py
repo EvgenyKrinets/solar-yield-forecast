@@ -17,7 +17,7 @@ from .coordinator import SolarYieldCoordinator
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-9-0"
+PANEL_TAG = "solar-yield-forecast-panel-v1-10-0"
 
 
 
@@ -81,7 +81,8 @@ async def _async_reload_entry(hass, entry):
         before = dict(coordinator.config)
         before.pop("balance", None)
         balance = values.pop("balance", {})
-        if before == values:
+        old_loss = coordinator.config.get("balance", {}).get("temp_loss", 0)
+        if before == values and old_loss == balance.get("temp_loss", 0):
             coordinator.config["balance"] = balance
             return
     await hass.config_entries.async_reload(entry.entry_id)

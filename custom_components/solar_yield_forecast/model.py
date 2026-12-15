@@ -24,7 +24,8 @@ def estimate_kw(irradiance_w_m2, air_temp_c, wind_kmh, group):
     wind = max(0, _number(wind_kmh)) / 3.6
     temp_increase = gti / 800.0 * max(10.0, 20.0 - min(1.5 * wind, 8.0))
     cell_temp = temp + temp_increase
-    temp_factor = max(0.60, min(1.12, 1.0 - 0.0035 * (cell_temp - 25.0)))
+    loss = _number(group.get("temp_loss"), 0) or (0.26 if group.get("panel_power_w") == 670 else 0.35)
+    temp_factor = max(0.60, min(1.12, 1.0 - loss / 100 * (cell_temp - 25.0)))
     capacity_kwp = _number(
         group.get("kwp"),
         _number(group.get("count")) * _number(group.get("panel_power_w"), PANEL_KWP * 1000) / 1000,

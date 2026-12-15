@@ -211,9 +211,9 @@ function balanceModel(){
    groups:[[21,10,290,14.07],[10,30,290,6.7],[10,15,30,6.7],[5,30,30,3.35],[2,30,130,1.34]],
    grid:{},pv:{},forecast:{},targets:Array(12).fill(3006),
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
-   options:{load:38,peak_dc:26,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
+   options:{load:38,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache})',{fixture},{timeout:2000});
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -237,7 +237,7 @@ test('DC surplus charges storage above AC cap, with full and power-limited cases
 test('summer comparison respects load, energy conservation, wear and a common baseline',()=>{
  const {household,solar,compareMonth}=balanceModel();
  assert.ok(Math.abs(Array.from({length:96},(_,i)=>household(i/4)/4).reduce((a,b)=>a+b)-38)<1e-6);
- assert.ok(Math.abs(Math.max(...solar(6,0).map(x=>x.pv))-26)<1e-6);
+ assert.ok(Math.max(...solar(6,0).map(x=>x.pv))>17);
  const v=compareMonth(6);
  assert.equal(v.measured,false);
  for(const x of v.choices){
@@ -267,4 +267,33 @@ test('payback uses the actual commissioning month and does not fabricate a cross
  assert.equal(paybackSeries(100,values,8).months,1);
  assert.equal(paybackSeries(100,values,9).months,12);
  assert.equal(paybackSeries(2000,values,8).months,null);
+});
+
+test('surplus mode switches only the simulation and restores the same baseline',()=>{
+ const {sim,compareMonth,c,selectSurplus}=balanceModel();
+ const initial=compareMonth(6).current;
+ selectSurplus(true);
+ assert.equal(compareMonth(6).current.s,6);
+ assert.equal(sim(6).diverted,0);
+ assert.ok(sim(6).rescued>0);
+ assert.equal(c.noon_load,2);
+ selectSurplus(false);
+ assert.deepEqual(compareMonth(6).current,initial);
+});
+test('site peak uses climate, orientation and heat. Forecast is calibrated only once',()=>{
+ function peak(temp,az,calibration=1){
+   const {solar,data,c}=balanceModel();
+   data.climate={months:Array(12).fill({normal:[6,temp,10],sunny:[8,temp,10]})};
+   data.calibration=calibration;
+   c.groups[0][2]=az;
+   return Math.max(...solar(6,0).map(v=>v.bright));
+ }
+ assert.ok(peak(25,290)>peak(40,290));
+ assert.notEqual(peak(35,290),peak(35,180));
+ assert.ok(Math.abs(peak(35,290,.9)-peak(35,290)*.9)<1e-7);
+ const {solar,data}=balanceModel();
+ data.calibration=.8;
+ data.profiles={'2026-12-16':Array(96).fill(0)};
+ data.profiles['2026-12-16'][50]=19;
+ assert.equal(solar(11,15)[50].pv,19);
 });

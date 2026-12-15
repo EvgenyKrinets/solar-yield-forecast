@@ -260,8 +260,10 @@ const fs=require('node:fs');
      await frame.getByRole('button',{name:'Батарея',exact:true}).last().click();
      assert.match(await frame.locator('main').innerText(),/Лучшая из проверенных/);
      assert.match(await frame.locator('main').innerText(),/0 \/ 12/);
-     await frame.getByRole('button',{name:/Проверить летний пик/}).click();
-     await frame.getByRole('button',{name:'Вернуть настройки'}).click();
+     await frame.getByRole('button',{name:/Заряжать батарею только избытком/}).click();
+     assert.match(await frame.locator('main').innerText(),/затем экспорт до лимита/);
+     assert.match(await frame.locator('main').innerText(),/износа батареи за разряд 10/);
+     await frame.getByRole('button',{name:'Сначала заряжать батарею'}).click();
      assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
    }
    if(i===2){
@@ -276,5 +278,12 @@ const fs=require('node:fs');
  assert.equal(await frame.locator('html').getAttribute('dir'),'rtl');
  await frame.locator('header select').last().selectOption('1');
  assert.equal(await frame.locator('html').getAttribute('dir'),'ltr');
+ for(const language of ['1','2']){
+   await frame.locator('header select').last().selectOption(language);
+   for(let i=0;i<9;i++){
+     await frame.locator('nav button').nth(i).click();
+     assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity|[А-Яа-яЁё]/);
+   }
+ }
  assert.deepEqual(errors,[]);await browser.close();console.log('Browser: curves, readable fonts, responsive bars, hover, compact, invalid timestamps, refresh failure passed');
 })().catch(e=>{console.error(e);process.exit(1)});

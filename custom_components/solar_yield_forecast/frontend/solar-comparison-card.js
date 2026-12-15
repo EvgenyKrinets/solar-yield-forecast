@@ -718,7 +718,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-9-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-10-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -763,7 +763,7 @@ class SolarYieldForecastPanel extends HTMLElement {
       .action[hidden]{display:none}
       main{max-width:1280px;margin:0 auto;padding:20px;box-sizing:border-box}
       @media(max-width:600px){header{padding:8px 8px 0}header strong{font-size:17px}.action{width:40px;padding:0;justify-content:center}.action span{display:none}main{padding:8px}}
-    </style><header><strong></strong><div class="actions"><button class="energy action"><ha-icon icon="mdi:scale-balance"></ha-icon><span></span></button><button class="settings action" type="button"><ha-icon icon="mdi:cog"></ha-icon><span></span></button></div></header><main></main>`;
+    </style><header><strong></strong><div class="actions"><button class="energy action"><ha-icon icon="mdi:scale-balance"></ha-icon><span></span></button><button class="settings action" type="button"><ha-icon icon="mdi:cog"></ha-icon><span></span></button></div></header><details style="margin:8px 16px;line-height:1.5"><summary style="cursor:pointer"></summary><p></p></details><main></main>`;
     this.shadowRoot.querySelector('.settings').addEventListener('click',()=>this._openSettings());
     this.addEventListener('solar-language-changed',()=>this._sync());
   }
@@ -803,7 +803,7 @@ class SolarYieldForecastPanel extends HTMLElement {
     status.textContent='…';
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.9.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.10.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');
@@ -831,6 +831,15 @@ class SolarYieldForecastPanel extends HTMLElement {
     if(!this._hass)return;
     const label=this._settingsLabel();
     this.shadowRoot.querySelector('header strong').textContent=this._config().title||'Solar Yield Forecast';
+    const help=this.shadowRoot.querySelector('details');
+    const language=label==='Настройки'?0:label==='הגדרות'?2:1;
+    help.dir=language===2?'rtl':'ltr';
+    help.querySelector('summary').textContent=['Как читать прогноз','Reading the forecast','איך לקרוא את התחזית'][language];
+    help.querySelector('p').textContent=[
+      'Мощность в кВт показывает, сколько станция выдаёт в данный момент. Выработка в кВт·ч — энергия за выбранный период. Текущий прогноз обновляется вместе с погодой. Для проверки точности сравните сохранённый прогноз с показаниями за тот же день.',
+      'Power in kW is the output at a given moment. Energy in kWh is the total over a period. The live forecast changes with weather updates. Compare the saved forecast with readings for the same day to check accuracy.',
+      'הספק בקילוואט הוא הייצור ברגע מסוים. אנרגיה בקוט״ש היא הסכום לתקופה. התחזית מתעדכנת עם מזג האוויר. לבדיקת הדיוק יש להשוות תחזית שמורה למדידות מאותו יום.'
+    ][language];
     const settings=this.shadowRoot.querySelector('.settings');
     const energy=this.shadowRoot.querySelector('.energy');
     energy.hidden=!this._hass.user?.is_admin||!this._config().entry_id;

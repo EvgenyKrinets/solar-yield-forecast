@@ -426,7 +426,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         for k in MODEL:
             fields[vol.Required(k,default=values[k])] = _number(
                 0.01 if k in ("capacity","inverter","eff") else 0,
-                100 if k in ("eff","fade") else 100000000,"any")
+                1 if k=="temp_loss" else 100 if k in ("eff","fade") else 100000000,"any")
         return self.async_show_form(step_id="economics",data_schema=vol.Schema(fields),errors=errors)
 
     async def async_step_site(self, user_input=None):

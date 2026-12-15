@@ -64,52 +64,55 @@ function rate(h, w, r) {
 }
 let cache = {};
 
-function solar(m, d) {
-  let key = [Y, m, d].join('/');
-  if (cache[key]) return cache[key];
-  let j = (Date.UTC(Y, m, d + 1) - Date.UTC(Y, 0, 0)) / 864e5 + 1,
-    b = data.latitude * rad,
-    a = 23.44 * rad * Math.sin(2 * Math.PI * (j - 81) / 365),
-    cloud = [.64, .67, .72, .76, .81, .85, .85, .84, .81, .78, .71, .63][m],
-    weather = iso(m, d) > data.today ? c.sun / 100 : 1;
-  let points = arr(96, i => {
-    let H = (i / 4 + .125 - (12 + data.offset[m] - data.longitude / 15)) * 15 * rad,
-      z = Math.sin(b) * Math.sin(a) + Math.cos(b) * Math.cos(a) * Math.cos(H),
-      east = -Math.cos(a) * Math.sin(H),
-      north = Math.cos(b) * Math.sin(a) - Math.sin(b) * Math.cos(a) * Math.cos(H);
-    let g = c.groups.map(([n, tilt, az, kwp]) => {
-      let q = tilt * rad,
-        r = az * rad,
-        inc = z * Math.cos(q) + Math.sin(q) * (east * Math.sin(r) + north * Math.cos(r));
-      return z <= 0 ? 0 : kwp * cloud * .85 * (.84 * cl(inc) * Math.min(1, z * 4) + .16 * z * (1 + Math.cos(q)) / 2)
-    });
-    let ref = sum(g), pv = ref * weather;
-    return {
-      ref,
-      pv,
-      g: g.map(x => x * pv / (sum(g) || 1))
-    }
+// Integrate 96 local solar positions. Daily horizontal radiation from the
+// archive controls the scale. Keep the climate reference independent of learning.
+function solar(m,d) {
+  const key=iso(m,d);
+  if(cache[key])return cache[key];
+  const j=(Date.UTC(Y,m,d+1)-Date.UTC(Y,0,0))/864e5;
+  const lat=data.latitude*rad,dec=23.44*rad*Math.sin(2*Math.PI*(j-81)/365);
+  const B=2*Math.PI*(j-81)/364,eq=9.87*Math.sin(2*B)-7.53*Math.cos(B)-1.5*Math.sin(B);
+  const noon=12+(data.day_offsets?.[key]??data.offset[m])-data.longitude/15-eq/60;
+  const angles=arr(96,i=>{
+    const H=(i/4+.125-noon)*15*rad;
+    const z=cl(Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos(H));
+    return {z,e:-Math.cos(dec)*Math.sin(H),n:Math.cos(lat)*Math.sin(dec)-Math.sin(lat)*Math.cos(dec)*Math.cos(H),
+      clear:z>0?1098*z*Math.exp(-.059/z):0};
   });
-  const keyDay = iso(m, d),
-    target = keyDay < data.today ? data.pv[keyDay] : data.forecast[keyDay];
-  const summer=data.latitude>=0 ? [5,6,7] : [11,0,1];
-  if(c.peak_dc && summer.includes(m) && !Number.isFinite(target)){
-    const peak=Math.max(...points.map(x=>x.ref));
-    if(peak>0) {
-      const factor=Math.min(c.peak_dc,sum(c.groups,g=>g[3]))/peak;
-      for(const x of points){
-        x.ref*=factor;x.pv*=factor;x.g=x.g.map(v=>v*factor);
-      }
-    }
+  const clearEnergy=sum(angles,a=>a.clear)/4000;
+  const climate=data.climate?.months?.[m];
+  const capacity=sum(c.groups,g=>g[3]);
+  const groups=c.groups.map(([n,b,a,p])=>({p,cos:Math.cos(b*rad),east:Math.sin(b*rad)*Math.sin(a*rad),
+    north:Math.sin(b*rad)*Math.cos(a*rad),loss:c.temp_loss||(Math.abs(p/n-.67)<.00001 ? 0.26 : 0.35)}));
+  function sky([energy,temp,wind]){
+    const fraction=clearEnergy?Math.min(1.14,energy/clearEnergy):0;
+    const diffuse=Math.min(.95,.14+.95*cl(1-fraction));
+    return angles.map(({z,n,e,clear})=>{
+      const ghi=clear*fraction;
+      return groups.map(g=>{
+        if(z<=0)return 0;
+        const incidence=cl(z*g.cos+n*g.north+e*g.east);
+        const poa=ghi*((1-diffuse)*incidence/Math.max(.06,z)+diffuse*(1+g.cos)/2+.2*(1-g.cos)/2);
+        const cell=temp+poa/800*Math.max(10,20-Math.min(1.5*wind/3.6,8));
+        return g.p*poa/1000*.92*Math.max(.6,Math.min(1.12,1-g.loss/100*(cell-25)));
+      });
+    });
   }
-  const energy = sum(points, x => x.pv) / 4;
-  if (Number.isFinite(target) && energy > 0)
-    for (const x of points) {
-      const scale = Math.min(target * weather / energy, sum(c.groups,g=>g[3]) / (x.pv || 1));
-      x.pv *= scale;
-      x.g = x.g.map(g => g * scale)
-    }
-  return cache[key] = points;
+  const normal=sky(climate?.normal??[clearEnergy*.8,25,10]);
+  const sunny=sky(climate?.sunny??[clearEnergy,25,10]);
+  const weather=key>data.today?c.sun/100:1;
+  const target=key<data.today?data.pv[key]:data.forecast[key];
+  const profile=data.profiles?.[key];
+  const totalDay=sum(normal,g=>sum(g))/4;
+  const calibration=data.calibration||1;
+  const scale=Number.isFinite(target)&&totalDay>0?target/totalDay:calibration;
+  return cache[key]=normal.map((g,i)=>{
+    const ref=sum(g);
+    const predicted=Number.isFinite(profile?.[i])?profile[i]:ref*scale;
+    const pv=Math.min(capacity,cl(predicted*weather));
+    return {ref,pv,bright:Math.min(capacity,sum(sunny[i])*calibration),
+      g:g.map((v,k)=>pv*(ref?v/ref:groups[k].p/capacity))};
+  });
 }
 
 function total(rows) {
@@ -189,7 +192,11 @@ function measuredHours(m) {
   return hours;
 }
 
-let previewPeak=false;
+let surplusOnly=false;
+function selectSurplus(value){
+  surplusOnly=value;
+  monthlyCache.clear();
+}
 const monthlyCache=new Map();
 function compareMonth(m) {
   if(monthlyCache.has(m))return monthlyCache.get(m);
@@ -215,7 +222,7 @@ function compareMonth(m) {
     return {...bill,exp,imp,out,charge,buy,baseline,gain,net:gain-out*c.wear,rescued,loss};
   }
   const choices=[0,1,4,5,6,7,8,9].map(s=>({...replay(s),s}));
-  const current=hours?{...replay(-1),s:-1}:choices[0];
+  const current=hours?{...replay(-1),s:-1}:choices.find(x=>x.s===(surplusOnly?6:0));
   const best=choices.reduce((a,b)=>b.net>a.net+1e-7?b:a,current);
   const no=choices.find(x=>x.s===1);
   const summary=({ds,detail,...numbers})=>numbers;
@@ -236,7 +243,7 @@ function paybackSeries(cost,monthly,firstMonth) {
   return {points,months};
 }
 
-function sim(m, s = 0) {
+function sim(m, s = surplusOnly ? 6 : 0) {
   let r = data.rates[m],
     soc = 0,
     groups = c.groups.map(() => 0),
@@ -300,9 +307,9 @@ const card = (name, v, desc, i = 1, unit = '') => '<section class=metric><div cl
 const pvT = 'Выработка|Generation|ייצור',
   exT = 'Экспорт|Export|יצוא',
   refT = 'Норма станции|Plant reference|צפי למערכת',
-  fineT = 'Штраф|Penalty|קנס',
+  fineT = 'Штраф за недобор|Shortfall penalty|קנס על חוסר',
   impT = 'Импорт|Import|יבוא',
-  resT = 'Эффект, ₪|Benefit, ₪|תועלת, ₪',
+  resT = 'Выгода до износа, ₪|Benefit before wear, ₪|תועלת לפני בלאי, ₪',
   quota = 'Норматив экспорта|Export target|יעד יצוא',
   fore = 'Прогноз|Forecast|תחזית',
   hist = 'Факт|Actual|בפועל',
@@ -466,14 +473,23 @@ function monthData(m) {
   }
 }
 
-function togglePeak(){
-  previewPeak=!previewPeak;
-  c.peak_dc=previewPeak?26:data.options.peak_dc;
-  c.noon_load=previewPeak?2:data.options.noon_load;
-  cache={};
-  monthlyCache.clear();
-  render();
+const helpText=[
+'Сравните выработку панелей с количеством энергии, ушедшей в сеть. Круг показывает долю месячного норматива экспорта. На накопительном графике каждая точка включает все предыдущие дни месяца.|Compare solar production with energy sent to the grid. The ring shows the share of the monthly export target reached. Each cumulative point includes earlier days in the month.|השוו את ייצור הפאנלים לאנרגיה שהוזרמה לרשת. העיגול מציג את אחוז העמידה ביעד היצוא. הגרף המצטבר כולל את הימים הקודמים בחודש.',
+'Столбцы показывают энергию за день в кВт·ч. На нижнем графике показана мощность в кВт с шагом 15 минут. Мощность DC до ограничения может превышать мощность выхода AC, когда избыток принимает батарея.|Bars show daily energy in kWh. The lower chart shows power in kW every 15 minutes. Available DC power can exceed AC output when the battery accepts the surplus.|העמודות מציגות אנרגיה יומית בקוט״ש. הגרף התחתון מציג הספק בקילוואט כל 15 דקות. הספק DC יכול לעלות על הספק יציאת AC כשהסוללה קולטת את העודף.',
+'Каждый отданный кВт·ч оплачивается по базовой цене. Urban доплачивает только в пределах норматива. За недобор начисляется штраф. Покупка из сети не уменьшает зачтённый экспорт. В начале месяца расчёт начинается заново.|Each exported kWh earns the base rate. Urban adds a bonus up to the target. A shortfall incurs a penalty. Imports never reduce credited exports. Each month starts afresh.|כל קוט״ש שיוצא מזכה במחיר הבסיס. Urban מוסיפה תשלום עד ליעד. על חוסר חל קנס. היבוא אינו מקוזז מהיצוא והחישוב מתחיל מחדש בכל חודש.',
+'Годовой баланс показывает ожидаемые выплаты за экспорт за вычетом покупки и штрафов. Сценарии ниже меняют только будущую выработку. Проценты показывают изменение солнечной энергии, а не вероятность прогноза.|Annual balance is estimated export payments less grid purchases and penalties. Scenarios change future generation only. Percentages are changes in solar energy, not probabilities.|המאזן השנתי הוא הכנסה מיצוא פחות רכישות וקנסות. התרחישים משנים רק ייצור עתידי. האחוזים מציינים שינוי באנרגיית השמש ולא הסתברות.',
+'Выплата за экспорт состоит из базовой суммы и доплаты Urban. Из неё вычитаются покупки по двум тарифам и штраф. Итог по счётчикам не включает экономию на собственном потреблении, стоимость оборудования и износ батареи.|Grid settlement includes base sales plus the Urban bonus less purchases at both rates and penalties. It excludes avoided purchases, equipment costs and battery wear.|המאזן כולל מכירה בסיסית ותוספת Urban פחות קניות בשני התעריפים וקנסות. חיסכון מצריכה עצמית, ציוד ובלאי סוללה אינם כלולים.',
+'Заряд показывает, сколько энергии поступило в батарею, разряд — сколько она отдала. Эквивалентные циклы равны суммарному разряду, делённому на номинальную ёмкость. Стоимость износа — оценка в шекелях, а не процент потери ёмкости.|Charge is energy entering the battery. Discharge is energy delivered. Equivalent cycles equal discharge divided by rated capacity. Wear is an estimated cost in shekels, not measured capacity loss.|טעינה היא האנרגיה שנכנסה לסוללה ופריקה היא האנרגיה שסיפקה. מחזורים שקולים הם הפריקה חלקי הקיבולת הנקובה. הבלאי הוא אומדן כספי ולא אחוז אובדן קיבולת.',
+'График начинается с суммы вложений со знаком минус. Когда линия достигает нуля, вложения окупились. На вкладке батареи учитывается дополнительная выгода по сравнению с той же станцией без батареи.|The graph starts at the negative initial investment. Reaching zero means the cost has been recovered. Battery benefit compares the same plant with and without storage.|הגרף מתחיל בעלות ההשקעה בסימן שלילי. הגעה לאפס מסמנת החזר השקעה. תועלת הסוללה מחושבת מול אותה מערכת ללא אגירה.',
+'Сравниваются способы распределения энергии между домом, сетью и батареей. «Сохранено от ограничения» показывает, сколько кВт·ч батарея приняла сверх доступного экспорта. Итог учитывает также стоимость износа при разряде.|Compare how electricity is shared between the home, grid and battery. Captured surplus is energy stored beyond available export capacity. The result includes estimated wear from discharge.|השוואת חלוקת החשמל בין הבית, הרשת והסוללה. עודפים שנוצלו הם האנרגיה שנאגרה מעבר למגבלת היצוא. התוצאה כוללת עלות בלאי בפריקה.',
+'Здесь показаны параметры выбранного месяца. Тарифы указаны за один кВт·ч. Мощность заряда и разряда измеряется в кВт, а запас энергии в батарее — в кВт·ч. Изменения вносятся через настройки интеграции.|These settings apply to the selected month. Prices are per kWh. Charging and discharge power are in kW, stored energy in kWh. Edit values in integration options.|כאן מוצגים ערכי החודש שנבחר. המחירים לקוט״ש. הספקי טעינה ופריקה בקילוואט ואנרגיה אגורה בקוט״ש. לעדכון פתחו את הגדרות האינטגרציה.'
+];
+const wearTitle='Стоимость износа батареи|Battery wear cost|עלות בלאי הסוללה';
+function wearInfo(){
+ return note(t('Расчётная стоимость износа батареи за разряд 10 кВт·ч|Estimated battery wear for 10 kWh discharged|עלות בלאי משוערת בפריקה של 10 קוט״ש')+
+   ' · 10 × '+N(c.wear,4)+' = '+cash(10*c.wear)+'<br>'+t('Ставка задаётся в разделе «Инвестиции и батарея». Это оценка затрат для сравнения стратегий. Поставщик электричества её не взимает.|Set the rate in Investment and battery. This cost estimate compares strategies. It is not a utility charge.|התעריף מוגדר בהשקעה וסוללה. זהו אומדן להשוואת תרחישים ולא חיוב של ספק החשמל.'));
 }
+
 function render() {
   document.documentElement.dir = L === 2 ? 'rtl' : 'ltr';
   document.documentElement.lang = ['ru', 'en', 'he'][L];
@@ -555,10 +571,10 @@ function render() {
       lbl.map(x => x + ' ' + mn[M]), D, 'D=+this.value;render()') + plot('Мощность|Power|הספק', arr(96, i => String(i >>
       2).padStart(2, '0') + ':' + ['00', '15', '30', '45'][i % 4]), [
       [pvT, o.detail[D].map(v => (v.pv+v.loss) * 4), 0, 1],
-      [exT, sim(M,6).detail[D].map(v => v.exp * 4), 2, 1],
-      ['Заряд при приоритете экспорта|Charge with export priority|טעינה בעדיפות ליצוא', sim(M,6).detail[D].map(v=>v.charge*4), 3, 1]
+      [exT, o.detail[D].map(v => v.exp * 4), 2, 1],
+      ['Заряд батареи в модели|Modeled battery charging|טעינת סוללה במודל', o.detail[D].map(v=>v.charge*4), 3, 1]
     ], 'kW')) + note(
-      'Ориентир учитывает координаты и геометрию. Сезонные коэффициенты приблизительные, без теней. Мощность групп моделируется.|Reference uses coordinates and geometry with approximate seasonal factors and no shading. Group power is modeled.|הייחוס לפי מיקום וזוויות עם מקדמים עונתיים משוערים וללא הצללה. הספק הקבוצות מחושב.'
+      'Для каждой группы учитываются мощность, наклон, азимут и нагрев. Отдельные тени в климатической модели не рассчитываются.|Each group uses its capacity, tilt, azimuth and heating. Local shadows are omitted in the climate model.|לכל קבוצה מחושבים הספק, שיפוע, אזימוט וחימום. המודל האקלימי אינו כולל הצללה מקומית.'
       );
   }
   if (P === 3 && iso(11,30)<launch) body=note('До запуска станции|Before commissioning|לפני הפעלת המערכת');
@@ -606,12 +622,12 @@ function render() {
     money(x.balance))) + panel(String(Y), table([monthT, 'База|Base|בסיס', 'Urban', impT, fineT, 'Σ ₪'], all.map((v,
     i) => [mn[i], money(v.bill?.basePay), money(v.bill?.urbanPay), money(v.buy), money(v.fine), money(v.balance)]))) + info;
   if (P === 5) body = grid(card('Заряд|Charge|טעינה', maybe(x.charge), actual, 5, u()), card('Разряд|Discharge|פריקה', maybe(
-    x.out), actual, 5, u()), card('Циклы|Cycles|מחזורים', x.out == null ? '—' : N(x.out / c.capacity, 2), en(c.capacity),
-    6), card('Износ|Wear|בלאי', x.out == null ? '—' : cash(x.out * c.wear), scenario, 4)) + panel('Батарея|Battery|סוללה',
+    x.out), actual, 5, u()), card('Эквивалентные полные циклы|Equivalent full cycles|מחזורים מלאים שקולים', x.out == null ? '—' : N(x.out / c.capacity, 2), en(c.capacity),
+    6), card(wearTitle, x.out == null ? '—' : cash(x.out * c.wear), scenario, 4)) + panel('Батарея|Battery|סוללה',
     plot(mn[M], lbl, [
       ['Заряд|Charge|טעינה', vals('charge'), 0],
       ['Разряд|Discharge|פריקה', vals('out'), 2]
-    ], u()) + pair('Заданный КПД|Assumed efficiency|נצילות מוגדרת', c.eff + '%') + pair(
+    ], u()) + pair('КПД заряда и разряда за полный цикл|Round-trip efficiency|נצילות מחזור מלא', c.eff + '%') + pair(
       'Разряд / заряд за период|Period discharge / charge|יחס פריקה לטעינה בתקופה', x.charge && x.out != null ? pct(x.out /
         x.charge) : '—')) + note(
     'Отношение энергий зависит от начального и конечного SOC. Износ задан вручную. Деградация по BMS не измеряется.|The ratio depends on opening and closing SOC. Wear is manual. No BMS degradation measurement.|היחס תלוי במצב הטעינה בתחילת התקופה ובסופה. הבלאי מוזן ידנית ואין מדידת התדרדרות דרך BMS.'
@@ -626,7 +642,7 @@ function render() {
       sign=v=>(v>0.005?'+':'')+cash(v),
       comparison=(label,a,b,fmt=cash)=>[t(label),fmt(a),fmt(b),fmt===cash?sign(b-a):fmt(b-a)],
       headers=['Показатель|Metric|מדד',currentLabel,bestLabel,diffLabel];
-    const explain=note('Для полных закрытых месяцев используем почасовые счётчики импорта, экспорта, заряда и разряда. Звёздочка означает оценку нагрузки без полного счётчика PV. Остальные месяцы моделируются с приоритетом заряда. Лучшую стратегию выбираем для каждого месяца по результату после износа. Это ретроспективная оценка, без управления инвертором.|Closed months require complete hourly import, export, charge and discharge. An asterisk indicates estimated load without complete PV readings. Other months use battery-first simulation. The best tested strategy is selected monthly after wear. This retrospective estimate does not control the inverter.|בחודשים סגורים נדרשות מדידות שעתיות מלאות של יבוא, יצוא, טעינה ופריקה. כוכבית מציינת עומס מוערך בהיעדר מדידות ייצור מלאות. שאר החודשים מדומים עם קדימות לטעינה. התרחיש המוביל נבחר בכל חודש לאחר בלאי. אין שליטה בממיר.');
+    const explain=note('Для полных закрытых месяцев используем почасовые счётчики импорта, экспорта, заряда и разряда. Звёздочка означает оценку нагрузки без полного счётчика PV. Остальные месяцы моделируются по выбранной стратегии. Лучшую стратегию выбираем для каждого месяца по результату после износа. Это ретроспективная оценка, без управления инвертором.|Closed months require complete hourly import, export, charge and discharge. An asterisk indicates estimated load without complete PV readings. Other months use the selected strategy. The best tested strategy is selected monthly after wear. This retrospective estimate does not control the inverter.|בחודשים סגורים נדרשות מדידות שעתיות מלאות של יבוא, יצוא, טעינה ופריקה. כוכבית מציינת עומס מוערך בהיעדר מדידות ייצור מלאות. שאר החודשים מדומים לפי הבחירה. התרחיש המוביל נבחר בכל חודש לאחר בלאי. אין שליטה בממיר.');
     if(P===6){
       const results=arr(12,compareMonth);
       const coverage=results.filter(v=>v.measured).length;
@@ -667,7 +683,7 @@ function render() {
         energy([impT,'imp']),energy([exT,'exp']),energy(['Заряд|Charge|טעינה','charge']),
         energy([savedLabel,'rescued']),comparison('Продажа|Sales|מכירה',a.sale,b.sale),
         comparison('Покупка|Purchases|רכישה',a.buy,b.buy),comparison(fineT,a.fine,b.fine),
-        comparison('Износ|Wear|בלאי',a.out*c.wear,b.out*c.wear),
+        comparison(wearTitle,a.out*c.wear,b.out*c.wear),
         comparison('Эффект после износа|After wear|לאחר בלאי',a.net,b.net)
       ]))+explain;
     }
@@ -678,7 +694,7 @@ function render() {
       s
     })).sort((a, b) => b.net - a.net);
     body += panel('Модели за месяц · 15 минут|Monthly simulations · 15 min|תרחישים חודשיים · 15 דקות', table(['Стратегия|Strategy|אסטרטגיה', impT, exT, t(
-      fineT) + ' ₪', resT, 'Износ ₪|Wear ₪|בלאי ₪', 'Итог ₪|Net ₪|נטו ₪'], opts.map((x, i) => [i ? t(x.s) :
+      fineT) + ' ₪', resT, wearTitle+' ₪', 'После износа, ₪|After wear, ₪|לאחר בלאי, ₪'], opts.map((x, i) => [i ? t(x.s) :
       '<b class=good>' + t(x.s) + '</b>', N(x.imp), N(x.exp), N(x.fine, 2), N(x.gain, 2), N(x.out * c.wear, 2), N(x
         .net, 2)
     ])) + note(
@@ -693,17 +709,38 @@ function render() {
   }
   if (P === 8) body = panel(t(names[P]) + ' · ' + mn[M], pair('Покупка со скидкой|Discounted import|רכישה בהנחה', cash(c
     .night)) + pair('Обычная покупка|Standard import|רכישה רגילה', cash(c.day)) + pair('Экспорт|Export|יצוא', cash(c
-    .price)) + pair('Urban', cash(c.bonus)) + pair(fineT, cash(c.fine)) + pair(quota, en(o.norm)) + pair(
-    'КПД|Efficiency|נצילות', c.eff + '%') + pair('Доступно для заряда|Available to charge|זמין לטעינה',N(c.charge_kw,2)+' kW') +
+    .price)) + pair('Доплата Urban в пределах нормы|Urban bonus within target|תוספת Urban עד היעד', cash(c.bonus)+' / '+u())+pair(wearTitle, N(c.wear,4)+' ₪ / '+u()) + pair(fineT, cash(c.fine)) + pair(quota, en(o.norm)) + pair(
+    'КПД полного цикла батареи|Battery round-trip efficiency|נצילות מחזור סוללה מלא', c.eff + '%') + pair('Доступно для заряда|Available to charge|זמין לטעינה',N(c.charge_kw,2)+' kW') +
     pair('Мощность разряда|Discharge power|הספק פריקה',N(c.limit,2)+' kW') +
     pair('Инвестиции|Investment|השקעה', cash(c.cost)) + note(
     'Для изменения нажмите шестерёнку в верхней части панели, затем выберите «Настроить» в интеграции Solar Yield Forecast.|To edit, use the gear at the top of the panel and choose Configure for Solar Yield Forecast.|לעריכה לחצו על גלגל השיניים בראש הלוח ובחרו הגדרה באינטגרציה.'
     ));
-  const showPeak=sum(c.groups,g=>g[3])>=26 && c.load>=8 && (P===6||P===7||P===1||previewPeak);
-  if(showPeak) head+='<div class="tools wide">'+btn(previewPeak?
-    'Вернуть настройки|Restore settings|חזרה להגדרות':
-    'Проверить летний пик 26 кВт · дом 2 кВт|Test summer peak 26 kW · home 2 kW|בדיקת שיא קיץ 26 קילוואט · בית 2 קילוואט',
-    'togglePeak()',previewPeak)+'<small>'+t('Временный сценарий для модели. Показания не меняются.|Temporary model preview. Readings stay unchanged.|תרחיש זמני למודל בלבד. המדידות אינן משתנות.')+'</small></div>';
+  head+='<p>'+t(helpText[P])+'</p>';
+  if([0,1,2,3,5,6,7].includes(P)){
+    head+='<div class="tools wide">'+btn(surplusOnly?
+      'Сначала заряжать батарею|Charge battery first|טעינת סוללה תחילה':
+      'Заряжать батарею только избытком|Charge battery only from surplus|טעינת הסוללה מעודפים בלבד',
+      'selectSurplus(!surplusOnly);render()',surplusOnly)+
+      '<small>'+t(surplusOnly?
+        'Сейчас в модели сначала дом, затем экспорт до лимита, остаток в батарею.|Model now supplies home, exports up to the limit, then charges storage.|כעת במודל הבית קודם, אחריו יצוא עד התקרה ואז טעינת הסוללה.':
+        'Сейчас в модели сначала дом, затем заряд батареи, остаток в сеть.|Model now supplies home, charges storage, then exports.|כעת במודל הבית קודם, אחריו טעינת הסוללה ואז יצוא.')+' '+
+        t('Меняется только расчёт. Счётчики и инвертор остаются без изменений.|Simulation only. Meters and inverter stay unchanged.|הדמיה בלבד ללא שינוי במונים או בממיר.')+'</small></div>';
+  }
+  if([1,3,6,7].includes(P)||surplusOnly&&[0,2,5].includes(P)){
+    const peak=Math.max(...arr(days(M),d=>Math.max(...solar(M,d).map(v=>v.bright))));
+    const source=data.climate?'Open-Meteo '+data.climate.first+'–'+data.climate.last:
+      t('Архив погоды недоступен. Упрощённая оценка при 25 °C.|Weather archive unavailable. Simplified estimate at 25 °C.|ארכיון מזג האוויר אינו זמין. אומדן לפי 25°C.');
+    body+=panel(scenario+' · '+mn[M],
+      pair('Пик панелей в солнечный день до ограничений|Sunny day PV peak before limits|שיא ייצור ביום שמש לפני מגבלות',N(peak,1)+' kW DC')+
+      pair('Максимальная мощность заряда в модели|Modeled peak charging power|שיא הספק טעינה במודל',N(Math.max(...o.detail.flat().map(h=>4*h.charge)),1)+' kW')+
+      pair('Всего направлено на заряд за месяц|Total sent to storage this month|סך טעינה בחודש',en(o.charge))+
+      pair('Из них без батареи пришлось бы ограничить|Of which otherwise curtailed|מתוך זה היה נקטם ללא סוללה',en(o.rescued))+
+      pair('Потери из-за ограничений после заряда|Remaining curtailment|קיטום שנותר',en(o.loss))+
+      pair('Выгода за месяц после износа батареи|Monthly benefit after battery wear|תועלת חודשית לאחר בלאי',cash(o.net))+
+      note(source+' · '+t('Поправка по данным станции|Site calibration|כיול המערכת')+' × '+N(data.calibration||1,3)+' · '+
+       t('Пик оценивается отдельно для солнечных дней. В расчёте месяца используются доступные показания выработки, прогноз и климатическая модель.|Sunny peak is a separate estimate. Monthly simulation uses available PV readings, forecast and climate model.|השיא מוערך בנפרד לימי שמש. החודש מחושב לפי מדידות ייצור זמינות, תחזית ומודל אקלים.')));
+  }
+  if([4,5,6,7,8].includes(P)) body+=wearInfo();
   $('main').innerHTML = head + (data.status === 'unavailable' || data.status === 'not_configured' ? note(
     'Проверьте Recorder и выбор счётчиков в настройках.|Check Recorder and meter selection in settings.|בדקו את Recorder ובחירת המונים בהגדרות.'
     ) : '') + body + '<footer>' + t(

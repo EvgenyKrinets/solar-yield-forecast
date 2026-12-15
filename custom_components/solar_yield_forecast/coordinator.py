@@ -329,6 +329,11 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
                     'retry_after':getattr(exc,'headers',{}).get('Retry-After') if getattr(exc,'headers',None) else None}
                 raise WeatherRequestError(f"Open-Meteo group {group['id']}: {detail}",[details]) from exc
 
+    def _weather_groups(self):
+        """Keep electrical coefficients out of the physical archive signature."""
+        loss = self.config.get("balance", {}).get("temp_loss", 0)
+        return [dict(g, temp_loss=loss) for g in self.groups]
+
     async def _get_groups(self, base, extras):
         semaphore = asyncio.Semaphore(3)
         async def get(group):
@@ -343,12 +348,12 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
                 raise WeatherRequestError('; '.join(str(r) for r in failures),
                     [d for r in failures for d in getattr(r,'details',[])]) from failures[0]
             raise failures[0]
-        hourly = combine_weather(responses, self.groups)
+        hourly = combine_weather(responses, self._weather_groups())
         if base == API_FORECAST:
             self._hourly_weather = hourly
         if base == API_FORECAST:
             try:
-                quarters = combine_weather(responses, self.groups, section="minutely_15", interval_seconds=900)
+                quarters = combine_weather(responses, self._weather_groups(), section="minutely_15", interval_seconds=900)
                 return quarter_weather_rows(merge_quarter_hourly(hourly, quarters))
             except ValueError:
                 _LOGGER.warning("Incomplete 15-minute forecast; using hourly means")
@@ -397,7 +402,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
                     })
                     return self._ensemble_mean(response)
             responses = await asyncio.gather(*(get(group) for group in self.groups))
-            self.ensemble_rows = combine_weather(responses, self.groups)
+            self.ensemble_rows = combine_weather(responses, self._weather_groups())
             for row in self.ensemble_rows:
                 row["forecast_source"] = "ensemble"
         except (ClientError, asyncio.TimeoutError, ValueError, KeyError) as exc:
