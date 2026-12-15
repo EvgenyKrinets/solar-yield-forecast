@@ -105,3 +105,23 @@ def test_rate_only_edit_keeps_the_coordinator_and_history():
     entry.options["daily_sensor"] = "sensor.other"
     asyncio.run(scope["_async_reload_entry"](hass, entry))
     reload_entry.assert_awaited_once_with("id")
+
+
+def test_meter_replay_keeps_direction_and_incomplete_hours():
+    start = datetime(2026, 7, 1, tzinfo=TZ)
+    opts = dict(grid_export="a", grid_import="b", battery_in="c", battery_out="d")
+    rows = {k: [dict(start=start.timestamp()+i*3600, sum=(i+1)*v)
+                for i in (-1,0,1)] for k,v in zip("abcd",[15,0,9,0])}
+    rows["a"].pop()
+    day = aggregate(rows,opts,TZ,start,start+timedelta(hours=2))["2026-07-01"]
+    assert day["flows"] == [[0,15,0,9,0,None]]
+    assert day["hours"] == 2
+    assert day["grid_export"] is None
+
+
+def test_charge_available_independent_of_legacy_discharge_setting():
+    old = {"balance": {"limit": 7, "cost": 50000}}
+    values = settings(old)
+    assert values["limit"] == 7 and values["charge_kw"] == 28
+    assert "charge_kw" not in old["balance"]
+    assert settings({"balance": {"charge_kw": 0}})["charge_kw"] == 0

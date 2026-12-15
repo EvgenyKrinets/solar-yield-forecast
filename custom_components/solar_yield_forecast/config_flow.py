@@ -414,7 +414,9 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
     async def async_step_economics(self, user_input=None):
         errors = {}
         if user_input is not None:
-            if user_input["usable"] > user_input["capacity"] or user_input["bat"] > user_input["cost"]:
+            if user_input.get("noon_load", 0) * 4 > user_input.get("load", 0):
+                errors["base"] = "invalid_load"
+            elif user_input["usable"] > user_input["capacity"] or user_input["bat"] > user_input["cost"]:
                 errors["base"] = "invalid_balance"
             else:
                 return await self._save_balance({"commissioned": None, **user_input})

@@ -243,7 +243,7 @@ const fs=require('node:fs');
    panel.hass={...panel.hass,language:'ru',callApi:async(method,path)=>{
      if(!path.includes('/balance/'))return {};
      return {year:2026,today:'2026-12-15',hour:15,latitude:31,longitude:35,offset:Array(12).fill(2),
-       groups:[[20,30,180,10]],options:{commissioned:'2026-09-01',cost:100000,bat:30000,capacity:40,usable:36,eff:90,wear:.06,limit:10,load:38,annual:0,cap:15,inverter:25,fade:1},
+       groups:[[48,30,180,32.16]],options:{commissioned:'2026-09-01',cost:100000,bat:30000,capacity:40,usable:36,eff:90,wear:.06,limit:10,load:38,annual:0,cap:15,inverter:25,fade:1},
        rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week1:true}),
        grid:{},saved:{},forecast:{},pv:{'2026-12-01':50},targets:Array(12).fill(1141.5)};
    }};
@@ -256,6 +256,14 @@ const fs=require('node:fs');
    await frame.locator('nav button').nth(i).click();
    assert.equal(await frame.locator('nav button.on').innerText(),await frame.locator('h1').innerText());
    assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
+   if(i===6){
+     await frame.getByRole('button',{name:'Батарея',exact:true}).last().click();
+     assert.match(await frame.locator('main').innerText(),/Лучшая из проверенных/);
+     assert.match(await frame.locator('main').innerText(),/0 \/ 12/);
+     await frame.getByRole('button',{name:/Проверить летний пик/}).click();
+     await frame.getByRole('button',{name:'Вернуть настройки'}).click();
+     assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
+   }
    if(i===2){
      assert.match(await frame.locator('#bill').innerText(),/351,41/);
      await frame.locator('.checkbill').first().fill('1500');

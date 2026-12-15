@@ -202,3 +202,69 @@ test('hourly deviations keep the two cohorts separate and omit incomplete hours'
  assert.match(html,/<td>4\.00<\/td><td><bdi>-4\.00<\/bdi><\/td><td><bdi>\+1\.00/);
  assert.match(html,/<td>—<\/td><td><bdi>—<\/bdi><\/td><td><bdi>—/);
 });
+
+// Run the very same frontend functions used inside the admin iframe.
+function balanceModel(){
+ const src=fs.readFileSync('custom_components/solar_yield_forecast/frontend/balance.html','utf8').split('<script>')[1].split('const card =')[0];
+ const fixture={
+   year:2026,today:'2026-12-15',hour:16,offset:Array(12).fill(3),latitude:31.07,longitude:35.03,
+   groups:[[21,10,290,14.07],[10,30,290,6.7],[10,15,30,6.7],[5,30,30,3.35],[2,30,130,1.34]],
+   grid:{},pv:{},forecast:{},targets:Array(12).fill(3006),
+   rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
+   options:{load:38,peak_dc:26,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
+ };
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache})',{fixture},{timeout:2000});
+}
+test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
+ const {dispatch,c}=balanceModel();
+ for(const pv of [25,26]){
+   const flow=dispatch(pv,2,0,.25,6,false,{});
+   assert.equal(flow.exp*4,15);
+   assert.equal(flow.charge*4,pv-17);
+   assert.equal(flow.rescued,flow.charge);
+   assert.equal(flow.loss,0);
+   assert.equal(dispatch(pv,2,36,.25,6,false,{}).loss*4,pv-17);
+   assert.equal(dispatch(pv,2,0,.25,1,false,{}).loss*4,pv-17);
+ }
+ assert.equal(c.charge_kw,28);
+ assert.equal(dispatch(30,2,0,.25,0,false,{}).charge*4,28);
+ assert.equal(dispatch(0,2,0,.25,5,true,{}).charge*4,25);
+ assert.equal(dispatch(0,20,36,.25,0,false,{}).out*4,10);
+ c.charge_kw=5;
+ assert.equal(dispatch(26,2,0,.25,6,false,{}).loss*4,4);
+ assert.equal(dispatch(14,2,0,.25,6,false,{}).charge,0);
+});
+test('summer comparison respects load, energy conservation, wear and a common baseline',()=>{
+ const {household,solar,compareMonth}=balanceModel();
+ assert.ok(Math.abs(Array.from({length:96},(_,i)=>household(i/4)/4).reduce((a,b)=>a+b)-38)<1e-6);
+ assert.ok(Math.abs(Math.max(...solar(6,0).map(x=>x.pv))-26)<1e-6);
+ const v=compareMonth(6);
+ assert.equal(v.measured,false);
+ for(const x of v.choices){
+   assert.ok(Math.abs(x.pv+x.imp+x.out-x.load-x.charge-x.exp)<1e-6);
+   assert.ok(Math.abs(x.rescued+x.fromGrid+x.diverted-x.charge)<1e-6);
+   assert.ok(v.best.net>=x.net-1e-6);
+ }
+ assert.ok(v.best.net>v.current.net);
+ assert.ok(v.choices.find(x=>x.s===6).rescued>v.current.rescued);
+});
+test('closed month keeps measured grid directions and drops to a labeled model for gaps',()=>{
+ const {data,compareMonth,monthlyCache}=balanceModel();
+ for(let d=1;d<=30;d++)data.grid['2026-11-'+String(d).padStart(2,'0')]={
+   hours:24,flows:Array.from({length:24},(_,h)=>[h,1,2,0,0,1])};
+ const v=compareMonth(10);
+ assert.equal(v.measured,true);
+ assert.equal(v.current.exp,720);
+ assert.equal(v.current.imp,1440);
+ assert.equal(v.current.net,v.no.net);
+ data.grid['2026-11-02'].flows.pop();
+ monthlyCache.clear();
+ assert.equal(compareMonth(10).measured,false);
+});
+test('payback uses the actual commissioning month and does not fabricate a crossing',()=>{
+ const {paybackSeries}=balanceModel();
+ const values=Array(12).fill(0);values[8]=100;
+ assert.equal(paybackSeries(100,values,8).months,1);
+ assert.equal(paybackSeries(100,values,9).months,12);
+ assert.equal(paybackSeries(2000,values,8).months,null);
+});

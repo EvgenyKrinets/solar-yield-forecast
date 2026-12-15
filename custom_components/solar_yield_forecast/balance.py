@@ -37,7 +37,10 @@ MODEL = dict(
     capacity=40,
     usable=36,
     limit=10,
+    charge_kw=28,
     load=38,
+    peak_dc=0,
+    noon_load=0,
     fade=1,
     annual=0,
 )
@@ -92,6 +95,13 @@ def aggregate(rows, options, tz, first, stop):
         day = local.date().isoformat()
         rec = result.setdefault(day, dict(hours=0, cheap=0, **dict.fromkeys(keys, 0)))
         rec["hours"] += 1
+        # Preserve direction and tariff boundaries. DST hours stay in UTC order.
+        if all(stamp in changes[k] for k in METERS):
+            rec.setdefault("flows", []).append([
+                local.hour, *(round(changes[k][stamp], 6) for k in keys
+                              if k != "pv_meter"),
+                changes["pv_meter"].get(stamp),
+            ])
         for key, series in changes.items():
             if stamp not in series or rec[key] is None:
                 rec[key] = None

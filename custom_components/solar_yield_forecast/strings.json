@@ -342,10 +342,13 @@
           "inverter": "Inverter kW",
           "capacity": "Battery kWh",
           "usable": "Usable kWh",
-          "limit": "Battery power kW",
+          "limit": "Discharge power, kW",
           "load": "Load kWh/day",
           "fade": "Annual benefit decrease %",
-          "annual": "Upkeep ₪/year"
+          "annual": "Upkeep ₪/year",
+          "peak_dc": "Summer PV peak DC, kW",
+          "noon_load": "Home load 11:00–15:00, kW",
+          "charge_kw": "Available charging power, kW"
         },
         "data_description": {
           "commissioned": "First day of operation. Reports and payback start here. The report omits the final penalty for a partial first month.",
@@ -357,10 +360,13 @@
           "inverter": "Rated AC output of the inverter. For an SH25T enter 25 kW. Panel capacity comes from the panel groups.",
           "capacity": "Total rated capacity of all modules. Eight 5 kWh modules give 40 kWh. Used to count equivalent full cycles.",
           "usable": "Energy between the minimum and maximum charge levels. For 40 kWh operated from 10% to 100%, enter 36 kWh. Efficiency losses are applied separately.",
-          "limit": "Simulated charge and discharge power limit. If limits differ, use the lower one for a conservative estimate. Night charging is also capped at 6 kW.",
+          "limit": "Maximum discharge power available to the home. Keeps the old battery power setting for discharge only.",
           "load": "Average daily household usage from all sources, including normal EV charging and energy supplied by solar and storage. The model spreads it across the day.",
           "fade": "Yearly decline in modeled payback benefit. At 1%, a ₪10,000 first-year benefit becomes ₪9,900 in year two. Enter 0 for a constant benefit.",
-          "annual": "Recurring yearly costs such as washing water and servicing, allocated by day. Exclude initial equipment and installation costs."
+          "annual": "Recurring yearly costs such as washing water and servicing, allocated by day. Exclude initial equipment and installation costs.",
+          "peak_dc": "Enter an observed peak such as 26 for summer days without readings or forecasts. Zero keeps the geometry model. The AC limit applies separately.",
+          "noon_load": "For example 2 kW during peak hours. Remaining daily energy is distributed over other hours. Zero uses the default profile. Meter readings are unchanged.",
+          "charge_kw": "Power the battery can accept. With 28 kW available and 9 kW of solar surplus, up to 9 kW charges the battery. Simulation only. Zero disables simulated charging."
         }
       }
     },
@@ -372,7 +378,8 @@
       "city_not_found": "No matching city. Check name and country.",
       "city_search_failed": "Search unavailable. Retry or use manual coordinates.",
       "duplicate_meter": "Select separate meters.",
-      "invalid_balance": "Check capacity and cost totals."
+      "invalid_balance": "Check capacity and cost totals.",
+      "invalid_load": "Four hours of peak load cannot exceed daily consumption."
     }
   },
   "entity": {

@@ -52,6 +52,7 @@ const icon = (i, z = 20) => '<svg width="' + z + '" height="' + z +
   '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="' +
   paths[i] + '"/></svg>';
 const c = {
+  charge_kw:28,
   ...data.options,
   sun: 100,
   groups: data.groups,
@@ -82,8 +83,7 @@ function solar(m, d) {
         inc = z * Math.cos(q) + Math.sin(q) * (east * Math.sin(r) + north * Math.cos(r));
       return z <= 0 ? 0 : kwp * cloud * .85 * (.84 * cl(inc) * Math.min(1, z * 4) + .16 * z * (1 + Math.cos(q)) / 2)
     });
-    let ref = Math.min(c.inverter, sum(g)),
-      pv = Math.min(c.inverter, sum(g) * weather);
+    let ref = sum(g), pv = ref * weather;
     return {
       ref,
       pv,
@@ -92,10 +92,20 @@ function solar(m, d) {
   });
   const keyDay = iso(m, d),
     target = keyDay < data.today ? data.pv[keyDay] : data.forecast[keyDay];
+  const summer=data.latitude>=0 ? [5,6,7] : [11,0,1];
+  if(c.peak_dc && summer.includes(m) && !Number.isFinite(target)){
+    const peak=Math.max(...points.map(x=>x.ref));
+    if(peak>0) {
+      const factor=Math.min(c.peak_dc,sum(c.groups,g=>g[3]))/peak;
+      for(const x of points){
+        x.ref*=factor;x.pv*=factor;x.g=x.g.map(v=>v*factor);
+      }
+    }
+  }
   const energy = sum(points, x => x.pv) / 4;
   if (Number.isFinite(target) && energy > 0)
     for (const x of points) {
-      const scale = Math.min(target * weather / energy, c.inverter / (x.pv || 1));
+      const scale = Math.min(target * weather / energy, sum(c.groups,g=>g[3]) / (x.pv || 1));
       x.pv *= scale;
       x.g = x.g.map(g => g * scale)
     }
@@ -128,12 +138,107 @@ function settle(exp, norm, r = c) {
   }
 }
 
+// For simulations the DC bus can feed the battery before the AC limit.
+// All powers are in kW. Energy returned by one dispatch step is in kWh.
+function household(h) {
+  const shape = .7 + (h>=6 && h<9 ? 1:0) + (h>=17 && h<23 ? 2:0) + (h<3 ? 2:0);
+  if (!c.noon_load) return shape*c.load/37.8;
+  return h>=11 && h<15 ? c.noon_load : shape*cl(c.load-4*c.noon_load)/35;
+}
+
+function dispatch(pv, load, soc, dt, s, discount, r, common=0) {
+  const w=Math.sqrt(c.eff/100), usable=s===1?0:c.usable;
+  const cap=cl(Math.min(c.inverter-Math.min(load,pv)-common, (s===3?c.inverter:c.cap)-common));
+  const spare=pv-load, excess=cl(spare-cap);
+  // Reserve export headroom before charging. Intermediate policies allow
+  // some earlier charging on days without enough clipped generation.
+  const reserved = (s===6 || s===7) ? 1 : s===8 ? 0.5 : s===9 ? 0.75 : 0;
+  let charge=Math.min(cl(spare-cap*reserved),c.charge_kw,cl(usable-soc)/dt/w);
+  let out=Math.min(cl(-spare),c.limit,cl(c.inverter-pv),soc*w/dt);
+  if ((s===4||s===7)&&discount&&r.day>r.night*100/c.eff+c.wear) out=0;
+  if(s===5&&discount&&spare<0){
+    out=0;
+    charge=Math.min(c.inverter,c.charge_kw,cl(usable-soc)/dt/w);
+  }
+  const flow=spare-charge+out;
+  return {
+    soc:Math.min(usable,cl(soc+(charge*w-out/w)*dt)),
+    exp:(common+Math.min(cap,cl(flow)))*dt, imp:(common+cl(-flow))*dt,
+    charge:charge*dt, out:out*dt, loss:cl(flow-cap)*dt,
+    rescued:Math.min(excess,charge)*dt,
+    fromGrid:cl(charge-cl(spare))*dt,
+    diverted:cl(Math.min(charge,cl(spare))-excess)*dt
+  };
+}
+
+// Reconstruct the same pre-battery surplus for every candidate. Keep
+// overlapping grid directions (within-hour changes) in both billing totals.
+function measuredHours(m) {
+  if (iso(m,0)<launch || iso(m,days(m)-1)>=data.today) return null;
+  const hours=[];
+  for (let d=0;d<days(m);d++) {
+    const rec=data.grid[iso(m,d)];
+    if (!rec?.flows?.length || rec.flows.length!==rec.hours) return null;
+    for(const [h,exp,imp,charge,out,production] of rec.flows) {
+      const surplus=exp-imp+charge-out;
+      const load=Number.isFinite(production)?cl(production-surplus):Math.max(household(h),-surplus);
+      hours.push({d,h,exp,imp,charge,out,load,pv:cl(load+surplus),common:Math.min(exp,imp),
+                  estimated:!Number.isFinite(production)});
+    }
+  }
+  return hours;
+}
+
+let previewPeak=false;
+const monthlyCache=new Map();
+function compareMonth(m) {
+  if(monthlyCache.has(m))return monthlyCache.get(m);
+  const hours=measuredHours(m),r=data.rates[m];
+  function replay(s) {
+    if(!hours)return sim(m,s);
+    let soc=0,exp=0,imp=0,out=0,charge=0,buy=0,baseline=0,rescued=0,loss=0;
+    for(const row of hours) {
+      const discount=rate(row.h,new Date(Y,m,row.d+1).getDay(),r);
+      const price=discount?r.night:r.day;
+      const a=s===-1?row:dispatch(row.pv,row.load,soc,1,s,discount,r,row.common);
+      if(s!==-1) soc=a.soc;
+      exp+=a.exp;imp+=a.imp;out+=a.out;charge+=a.charge;
+      baseline+=row.load*price;buy+=a.imp*price;
+      if(s!==-1){rescued+=a.rescued;loss+=a.loss}
+      else {
+        const cap=cl(Math.min(c.cap-row.common,c.inverter-row.load-row.common));
+        rescued+=Math.min(row.charge,cl(row.pv-row.load-cap));
+      }
+    }
+    const bill=settle(exp,c.norm[m],r);
+    const gain=baseline-buy+bill.sale-bill.fine-c.annual*days(m)/365;
+    return {...bill,exp,imp,out,charge,buy,baseline,gain,net:gain-out*c.wear,rescued,loss};
+  }
+  const choices=[0,1,4,5,6,7,8,9].map(s=>({...replay(s),s}));
+  const current=hours?{...replay(-1),s:-1}:choices[0];
+  const best=choices.reduce((a,b)=>b.net>a.net+1e-7?b:a,current);
+  const no=choices.find(x=>x.s===1);
+  const summary=({ds,detail,...numbers})=>numbers;
+  const result={current:summary(current),best:summary(best),no:summary(no),
+    choices:choices.map(summary),measured:!!hours,estimated:hours?.some(x=>x.estimated)};
+  monthlyCache.set(m,result);
+  return result;
+}
+
+function paybackSeries(cost,monthly,firstMonth) {
+  const points=[-cost];
+  let months=null;
+  for(let i=0;i<120;i++){
+    const gain=monthly[(firstMonth+i)%12]*(1-c.fade/100)**Math.floor(i/12);
+    points.push(points.at(-1)+gain);
+    if(months===null && points.at(-1)>=0)months=i+1;
+  }
+  return {points,months};
+}
+
 function sim(m, s = 0) {
   let r = data.rates[m],
     soc = 0,
-    w = Math.sqrt(c.eff / 100),
-    max = s === 1 ? 0 : c.usable,
-    limit = s === 3 ? c.inverter : Math.min(c.cap, c.inverter),
     groups = c.groups.map(() => 0),
     detail = [],
     norm = c.norm[m],
@@ -149,35 +254,13 @@ function sim(m, s = 0) {
         let h = i / 4,
           discount = rate(h, wd, r),
           p = discount && s !== 2 ? r.night : r.day,
-          load = (.7 + (h >= 6 && h < 9 ? 1 : 0) + (h >= 17 && h < 23 ? 2 : 0) + (h < 3 ? 2 : 0)) * c.load / 37.8;
-        let spare = pv - load,
-          charge = Math.min(cl(spare), c.limit, (max - soc) * 4 / w),
-          out = Math.min(cl(-spare), c.limit, soc * 4 * w);
-        if (s === 4 && discount && r.day > r.night / c.eff * 100 + c.wear) out = 0;
-        if (s === 5 && discount && spare < 0) {
-          out = 0;
-          charge = Math.min(6, c.limit, (max - soc) * 4 / w)
-        }
-        soc += (charge * w - out / w) / 4;
-        soc = Math.max(0, Math.min(max, soc));
-        let grid = spare - charge + out,
-          exp = Math.min(limit, cl(grid)),
-          loss = cl(grid - limit),
-          imp = cl(-grid);
-        g.forEach((x, k) => groups[k] += x * (pv - loss) / (pv || 1) / 4);
-        return {
-          pv: (pv - loss) / 4,
-          ref: ref / 4,
-          exp: exp / 4,
-          loss: loss / 4,
-          imp: imp / 4,
-          buy: imp * p / 4,
-          baseline: load * p / 4,
-          out: out / 4,
-          charge: charge / 4,
-          load: load / 4,
-          cheap: discount && s !== 2 ? imp / 4 : 0
-        }
+          load = household(h);
+        const a=dispatch(pv,load,soc,.25,s,discount,r);
+        soc=a.soc;
+        g.forEach((x,k)=>groups[k]+=x*cl(pv-4*a.loss)/(pv||1)/4);
+        return {pv:cl(pv/4-a.loss),ref:ref/4,exp:a.exp,imp:a.imp,loss:a.loss,
+          buy:a.imp*p,baseline:load*p/4,out:a.out,charge:a.charge,load:load/4,
+          cheap:discount&&s!==2?a.imp:0,rescued:a.rescued,fromGrid:a.fromGrid,diverted:a.diverted};
       });
     detail.push(series);
     return total(series)
@@ -228,7 +311,11 @@ const pvT = 'Выработка|Generation|ייצור',
   sunT = 'Солнечная энергия|Solar energy|אנרגיה סולארית',
   strategies = ['Самопотребление|Self-consumption|צריכה עצמית', 'Без батареи|No battery|ללא סוללה',
     'Без скидки|No discount|ללא הנחה', 'До лимита инвертора|Inverter limit|מגבלת הממיר',
-    'Сберечь заряд ночью|Reserve at night|שמירת טעינה בלילה', 'Ночная зарядка|Night charging|טעינת לילה'
+    'Сберечь заряд ночью|Reserve at night|שמירת טעינה בלילה', 'Ночная зарядка|Night charging|טעינת לילה',
+    'Сначала экспорт|Export first|יצוא תחילה',
+    'Экспорт и резерв ночью|Export and night reserve|יצוא ושמירה בלילה',
+    'Резерв 50% лимита экспорта|Reserve 50% of export cap|שמירת 50% ממגבלת היצוא',
+    'Резерв 75% лимита экспорта|Reserve 75% of export cap|שמירת 75% ממגבלת היצוא'
   ];
 let charts = [],
   colors = ['#0caa94', '#f6ac3c', '#5088df', '#a479d7'];
@@ -379,6 +466,14 @@ function monthData(m) {
   }
 }
 
+function togglePeak(){
+  previewPeak=!previewPeak;
+  c.peak_dc=previewPeak?26:data.options.peak_dc;
+  c.noon_load=previewPeak?2:data.options.noon_load;
+  cache={};
+  monthlyCache.clear();
+  render();
+}
 function render() {
   document.documentElement.dir = L === 2 ? 'rtl' : 'ltr';
   document.documentElement.lang = ['ru', 'en', 'he'][L];
@@ -459,8 +554,9 @@ function render() {
     ], c.groups.map(([n, b, a, k], i) => [i + 1, n, N(k, 3), b + '°', a + '°', N(o.groups[i], 1)]))) + panel(scenario, sel(
       lbl.map(x => x + ' ' + mn[M]), D, 'D=+this.value;render()') + plot('Мощность|Power|הספק', arr(96, i => String(i >>
       2).padStart(2, '0') + ':' + ['00', '15', '30', '45'][i % 4]), [
-      [pvT, o.detail[D].map(v => v.pv * 4), 0, 1],
-      [exT, o.detail[D].map(v => v.exp * 4), 2, 1]
+      [pvT, o.detail[D].map(v => (v.pv+v.loss) * 4), 0, 1],
+      [exT, sim(M,6).detail[D].map(v => v.exp * 4), 2, 1],
+      ['Заряд при приоритете экспорта|Charge with export priority|טעינה בעדיפות ליצוא', sim(M,6).detail[D].map(v=>v.charge*4), 3, 1]
     ], 'kW')) + note(
       'Ориентир учитывает координаты и геометрию. Сезонные коэффициенты приблизительные, без теней. Мощность групп моделируется.|Reference uses coordinates and geometry with approximate seasonal factors and no shading. Group power is modeled.|הייחוס לפי מיקום וזוויות עם מקדמים עונתיים משוערים וללא הצללה. הספק הקבוצות מחושב.'
       );
@@ -520,52 +616,73 @@ function render() {
         x.charge) : '—')) + note(
     'Отношение энергий зависит от начального и конечного SOC. Износ задан вручную. Деградация по BMS не измеряется.|The ratio depends on opening and closing SOC. Wear is manual. No BMS degradation measurement.|היחס תלוי במצב הטעינה בתחילת התקופה ובסופה. הבלאי מוזן ידנית ואין מדידת התדרדרות דרך BMS.'
     );
-  if (P === 6) {
-    let year = arr(12, i => sim(i)),
-      no = arr(12, i => sim(i, 1));
-    let annual = sum(year, x => x.gain),
-      without = sum(no, x => x.gain),
-      gain = [annual, annual - without, without],
-      cost = [c.cost, c.bat, c.cost - c.bat],
-      choices = ['Вся станция|Whole plant|כל המערכת', 'Батарея|Battery|סוללה', 'Без батареи|Without battery|ללא סוללה'],
-      line = [-cost[S]],
-      time = 0;
-    for (let i = 1; i <= 120; i++) {
-      let v = gain[S] * (1 - c.fade / 100) ** Math.floor((i - 1) / 12) / 12;
-      line.push(line[i - 1] + v);
-      if (!time && line[i] >= 0) time = i
+  if(P===6 || P===7) {
+    const currentLabel='Текущая|Current|נוכחית',bestLabel='Лучшая из проверенных|Best tested|הטובה שנבדקה',
+      diffLabel='Разница|Difference|הפרש',meterLabel='По счётчикам|Meter-based|לפי מונים',
+      modelLabel='Модель|Model|מודל',sourceLabel='Источник|Source|מקור',
+      source=v=>v.measured?t(meterLabel)+(v.estimated?' *':''):t(modelLabel),
+      policy=a=>a.s===-1?t(meterLabel):t(strategies[a.s]),
+      savedLabel='Сохранено от ограничения|Captured surplus|עודפים שנוצלו',
+      sign=v=>(v>0.005?'+':'')+cash(v),
+      comparison=(label,a,b,fmt=cash)=>[t(label),fmt(a),fmt(b),fmt===cash?sign(b-a):fmt(b-a)],
+      headers=['Показатель|Metric|מדד',currentLabel,bestLabel,diffLabel];
+    const explain=note('Для полных закрытых месяцев используем почасовые счётчики импорта, экспорта, заряда и разряда. Звёздочка означает оценку нагрузки без полного счётчика PV. Остальные месяцы моделируются с приоритетом заряда. Лучшую стратегию выбираем для каждого месяца по результату после износа. Это ретроспективная оценка, без управления инвертором.|Closed months require complete hourly import, export, charge and discharge. An asterisk indicates estimated load without complete PV readings. Other months use battery-first simulation. The best tested strategy is selected monthly after wear. This retrospective estimate does not control the inverter.|בחודשים סגורים נדרשות מדידות שעתיות מלאות של יבוא, יצוא, טעינה ופריקה. כוכבית מציינת עומס מוערך בהיעדר מדידות ייצור מלאות. שאר החודשים מדומים עם קדימות לטעינה. התרחיש המוביל נבחר בכל חודש לאחר בלאי. אין שליטה בממיר.');
+    if(P===6){
+      const results=arr(12,compareMonth);
+      const coverage=results.filter(v=>v.measured).length;
+      const costs=[c.cost,c.bat,c.cost-c.bat],cost=costs[S];
+      const choices=['Вся станция|Whole plant|כל המערכת','Батарея|Battery|סוללה','Без батареи|Without battery|ללא סוללה'];
+      const monthly=(v,k)=>[v[k].net,v[k].net-v.no.net,v.no.net][S];
+      const a=results.map(v=>monthly(v,'current')),b=results.map(v=>monthly(v,'best'));
+      const first=+launch.slice(5,7)-1;
+      const left=paybackSeries(cost,a,first),right=paybackSeries(cost,b,first);
+      const years=arr(11,i=>i),line=x=>x.points.filter((_,i)=>i%12===0);
+      const duration=n=>n===null?t('Более 10 лет|Over 10 years|מעל 10 שנים'):n+' '+t('мес.|mo|חודשים');
+      const timing=left.months&&right.months?duration(left.months-right.months):
+        left.months===null&&right.months?'≥ '+duration(121-right.months):'—';
+      const title=t('Окупаемость|Payback|החזר השקעה');
+      const rows=[comparison('Выгода за год, ₪|Annual benefit, ₪|תועלת שנתית, ₪',sum(a),sum(b))];
+      if(S!==2)rows.push(comparison(t(savedLabel)+', '+u(),sum(results,x=>x.current.rescued),sum(results,x=>x.best.rescued),v=>N(v,1)));
+      if(cost&&c.commissioned){
+        rows.push([title,duration(left.months),duration(right.months),timing],
+          comparison('Через 10 лет, ₪|10-year net, ₪|נטו ל־10 שנים, ₪',left.points.at(-1),right.points.at(-1)));
+      }
+      body=panel('Сравнение стратегий|Strategy comparison|השוואת תרחישים',
+        '<div class=tools style="margin:14px 0">'+choices.map((x,i)=>btn(x,'S='+i+';render()',S===i)).join('')+'</div>'+
+        pair('Месяцы по счётчикам|Meter-based months|חודשים לפי מונים',coverage+' / 12 · '+Y)+
+        pair('Вложения|Investment|השקעה',cost?cash(cost):'—')+
+        table(headers,rows)+
+        (cost&&c.commissioned?plot('Возврат инвестиций|Investment recovery|החזר השקעה',years,[
+          [currentLabel,line(left),0,1],[bestLabel,line(right),2,1],['0',years.map(()=>0),1,1]],'₪',11,launch):
+          note('Укажите дату запуска и затраты в настройках интеграции.|Enter commissioning date and costs in integration options.|הזינו תאריך הפעלה ועלויות בהגדרות.')))+
+        panel(t('По месяцам|Monthly breakdown|פירוט חודשי')+' · '+Y+' · ₪',
+          table([monthT,sourceLabel,currentLabel,bestLabel,diffLabel,'Выбор|Selected|בחירה'],
+          results.map((v,i)=>[btn(mn[i],'M='+i+';go(7)'),source(v),cash(a[i]),cash(b[i]),sign(b[i]-a[i]),S===2?'—':policy(v.best)])))+
+        explain+note('Для батареи показана разница с той же станцией без накопителя. Годовой профиль повторяется с месяца запуска с учётом заданного снижения выгоды. Разница в сроках показывает, сколько месяцев можно сэкономить. Прочерк означает, что обе стратегии не окупились за 10 лет.|Battery benefit is relative to the same plant without storage. The annual profile repeats from commissioning with the configured decline. Payback difference is in months saved. A dash means neither pays back within 10 years.|תועלת הסוללה נמדדת מול אותה מערכת ללא אגירה. הפרופיל השנתי חוזר מחודש ההפעלה עם הירידה שהוגדרה. ההפרש מציין חודשי חיסכון. מקף מציין ששני התרחישים לא החזירו את ההשקעה בעשר שנים.');
+    } else {
+      const v=compareMonth(M),a=v.current,b=v.best;
+      const energy=k=>comparison(t(k[0])+' · '+u(),a[k[1]],b[k[1]],x=>N(x,1));
+      body=panel(mn[M]+' '+Y+' · '+source(v),table(headers,[
+        [t('Стратегия|Strategy|אסטרטגיה'),policy(a),policy(b),'—'],
+        energy([impT,'imp']),energy([exT,'exp']),energy(['Заряд|Charge|טעינה','charge']),
+        energy([savedLabel,'rescued']),comparison('Продажа|Sales|מכירה',a.sale,b.sale),
+        comparison('Покупка|Purchases|רכישה',a.buy,b.buy),comparison(fineT,a.fine,b.fine),
+        comparison('Износ|Wear|בלאי',a.out*c.wear,b.out*c.wear),
+        comparison('Эффект после износа|After wear|לאחר בלאי',a.net,b.net)
+      ]))+explain;
     }
-    let end = new Date(launch + 'T12:00:00');
-    end.setDate(1);
-    end.setMonth(end.getMonth() + time - 1);
-    if (!cost[S] || !c.commissioned) body = note(
-      'Введите дату запуска и стоимость в настройках интеграции.|Set commissioning date and cost in integration options.|הגדירו תאריך התחלה ועלות בהגדרות האינטגרציה.'
-      );
-    else
-      body = panel('Возврат инвестиций|Return on investment|החזר השקעה', '<div class=tools style="margin:14px 0">' + choices
-        .map((x, i) => btn(x, 'S=' + i + ';render()', S === i)).join('') + '</div>' + plot(
-          'Результат за 10 лет|10-year balance|מאזן ל־10 שנים', arr(11, i => i), [
-            [resT, line.filter((x, i) => !(i % 12)), 0, 1],
-            ['0', arr(11, () => 0), 1, 1]
-          ], '₪', 11, launch)) + grid(card('Вложения|Investment|השקעה', '₪' + N(cost[S]), launch, 4), card(
-        'Отдача за год|Annual benefit|תועלת שנתית', '₪' + N(gain[S]), String(Y), 6), card('Окупаемость|Payback|החזר השקעה',
-        time ? String(end.getMonth() + 1).padStart(2, '0') + '/' + end.getFullYear() : '> 10', time ? N(time / 12, 2) +
-        ' ' + t('г.|yr|שנים') : t('лет|years|שנים'), 6), card('Итог за 10 лет|10-year net|נטו ל־10 שנים', '₪' + N(line[
-        120]), launch + " + 10", 4)) + note(
-        'Расчёт от даты запуска по среднему месяцу выбранного модельного года, без дисконтирования. Эффект батареи равен разнице сценариев.|From commissioning, based on the selected modeled year’s monthly average without discounting. Battery value compares two scenarios.|מההפעלה לפי ממוצע חודשי של שנת המודל שנבחרה, ללא היוון. ערך הסוללה מחושב מהפרש התרחישים.'
-        )
   }
   if (P === 7) {
     let opts = strategies.map((s, i) => ({
       ...sim(M, i),
       s
     })).sort((a, b) => b.net - a.net);
-    body = panel('Сравнение за месяц|Monthly comparison|השוואה חודשית', table(['Стратегия|Strategy|אסטרטגיה', impT, exT, t(
+    body += panel('Модели за месяц · 15 минут|Monthly simulations · 15 min|תרחישים חודשיים · 15 דקות', table(['Стратегия|Strategy|אסטרטגיה', impT, exT, t(
       fineT) + ' ₪', resT, 'Износ ₪|Wear ₪|בלאי ₪', 'Итог ₪|Net ₪|נטו ₪'], opts.map((x, i) => [i ? t(x.s) :
       '<b class=good>' + t(x.s) + '</b>', N(x.imp), N(x.exp), N(x.fine, 2), N(x.gain, 2), N(x.out * c.wear, 2), N(x
         .net, 2)
     ])) + note(
-      'Сравнение по выгоде после износа. Каждый месяц начинается с SOC min. Остаток энергии в конце не оценён. Режим без сетевого ограничения — условный сценарий.|Ranked by benefit after wear. Each month starts at SOC min. Ending storage has no cash value here. Unlimited export is hypothetical.|דירוג לפי תועלת לאחר בלאי. כל חודש מתחיל ב־10% טעינה. יתרת הסוללה בסוף החודש אינה מתומחרת. יצוא ללא הגבלה הוא תרחיש תאורטי.'
+      'Сравнение по выгоде после износа. Каждый месяц начинается с SOC min. Остаток энергии в конце не оценён. Варианты без скидки и без сетевого лимита приведены для справки и не участвуют в выборе.|Ranked by benefit after wear. Each month starts at SOC min. Ending storage has no cash value here. No discount and unlimited export are for reference only and excluded from selection.|דירוג לפי תועלת לאחר בלאי. כל חודש מתחיל בטעינה המזערית. יתרת הסוללה בסוף החודש אינה מתומחרת. יצוא ללא הגבלה הוא תרחיש תאורטי.'
       )) + panel('Арбитраж за 1 кВт·ч|Arbitrage per kWh|ארביטראז׳ לקוט״ש', pair(
       'Ночная покупка с КПД и износом|Night cost with losses and wear|עלות לילה עם הפסדים ובלאי', N(c.night * 100 / c
         .eff + c.wear, 4) + ' ₪') + pair('При недоборе|With shortfall|במקרה של חוסר', N(c.price + c.bonus + c.fine - c
@@ -577,9 +694,16 @@ function render() {
   if (P === 8) body = panel(t(names[P]) + ' · ' + mn[M], pair('Покупка со скидкой|Discounted import|רכישה בהנחה', cash(c
     .night)) + pair('Обычная покупка|Standard import|רכישה רגילה', cash(c.day)) + pair('Экспорт|Export|יצוא', cash(c
     .price)) + pair('Urban', cash(c.bonus)) + pair(fineT, cash(c.fine)) + pair(quota, en(o.norm)) + pair(
-    'КПД|Efficiency|נצילות', c.eff + '%') + pair('Инвестиции|Investment|השקעה', cash(c.cost)) + note(
+    'КПД|Efficiency|נצילות', c.eff + '%') + pair('Доступно для заряда|Available to charge|זמין לטעינה',N(c.charge_kw,2)+' kW') +
+    pair('Мощность разряда|Discharge power|הספק פריקה',N(c.limit,2)+' kW') +
+    pair('Инвестиции|Investment|השקעה', cash(c.cost)) + note(
     'Для изменения нажмите шестерёнку в верхней части панели, затем выберите «Настроить» в интеграции Solar Yield Forecast.|To edit, use the gear at the top of the panel and choose Configure for Solar Yield Forecast.|לעריכה לחצו על גלגל השיניים בראש הלוח ובחרו הגדרה באינטגרציה.'
     ));
+  const showPeak=sum(c.groups,g=>g[3])>=26 && c.load>=8 && (P===6||P===7||P===1||previewPeak);
+  if(showPeak) head+='<div class="tools wide">'+btn(previewPeak?
+    'Вернуть настройки|Restore settings|חזרה להגדרות':
+    'Проверить летний пик 26 кВт · дом 2 кВт|Test summer peak 26 kW · home 2 kW|בדיקת שיא קיץ 26 קילוואט · בית 2 קילוואט',
+    'togglePeak()',previewPeak)+'<small>'+t('Временный сценарий для модели. Показания не меняются.|Temporary model preview. Readings stay unchanged.|תרחיש זמני למודל בלבד. המדידות אינן משתנות.')+'</small></div>';
   $('main').innerHTML = head + (data.status === 'unavailable' || data.status === 'not_configured' ? note(
     'Проверьте Recorder и выбор счётчиков в настройках.|Check Recorder and meter selection in settings.|בדקו את Recorder ובחירת המונים בהגדרות.'
     ) : '') + body + '<footer>' + t(
