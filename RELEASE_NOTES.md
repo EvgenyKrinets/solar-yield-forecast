@@ -1,5 +1,5 @@
-## 1.11.0 · Пики мощности / Power peaks / שיאי הספק
+## 1.12.0 · Сверка со счётом / Bill comparison / השוואה לחשבון
 
-- **RU** — Выбирайте день и месяц отдельно. Сравните солнечный пик, оценку с поправкой и доступные измерения за 15 минут. Время выше 15, 20 и 25 кВт и заряд избытками вычисляются по кривой баланса. Мощность и энергия калибруются раздельно для каждого месяца. До трёх пригодных дней используется ×1. Дни с признаками ограничения исключены из обучения. Добавлены сводки за 731 день и адаптивные кнопки для телефона. Показания сохраняются, управление инвертором отсутствует.
-- **EN** — Separate daily and monthly peaks with local times, measured quarter-hour averages, threshold durations and captured surplus. Independent monthly energy and power adjustments require three eligible days each. Suspected clipping is filtered from training. Up to 731 days of summaries and responsive mobile controls.
-- **HE** — שיאים יומיים וחודשיים עם שעות מקומיות, מדידות רבע שעתיות, זמן מעל הסף וניצול עודפים. כיול חודשי נפרד להספק ולאנרגיה לפי שלושה ימים מתאימים לפחות. ימים עם חשד להגבלת ייצור מוחרגים מהלמידה. סיכומים עד 731 יום וכפתורים מותאמים לטלפון.
+- **RU** — Выбор точных дат включительно, разбивка по месяцам и пропорциональный норматив Urban. Сравнение экспорта и выплаты с документом. Покупки показаны отдельно. Автоматических штрафов и дополнительных начислений в сверке нет. Даты и введённые значения можно сохранить в текущем браузере.
+- **EN** — Compare inclusive billing dates across months and years. View prorated Urban, export and payout differences, purchases and net balance. Save entries in this browser. No penalties or additional credits in this view.
+- **HE** — השוואה לפי תאריכים כולל יום ההתחלה והסיום, גם בין שנים. תוספת עירונית יחסית, הפרשי יצוא וזיכוי, רכישות ויתרה. שמירה בדפדפן הנוכחי. ללא קנסות וזיכויים נוספים במסך זה.

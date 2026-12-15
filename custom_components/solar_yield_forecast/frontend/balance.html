@@ -14,6 +14,7 @@
   .note{padding:10px}.scroll{max-width:100%}nav button{flex:none}
   .key{flex-wrap:wrap}.tip{max-width:88vw}.fields{grid-template-columns:minmax(0,1fr)}
 }
+.invoice label{min-width:0;display:grid;gap:6px;align-content:end}.invoice input{min-width:0;width:100%;min-height:44px}#history .tools{margin-top:10px}
 </style>
 <aside><div class=brand id=brand></div><nav></nav></aside><main></main><div class=tip hidden></div>
 <script>
@@ -49,7 +50,7 @@ const t = s => s.split('|')[L] || s.split('|')[0],
   })),
   days = m => new Date(Y, m + 1, 0).getDate(),
   names =
-  'Обзор|Overview|סקירה;Выработка|Generation|ייצור;Экспорт|Export|יצוא;Прогноз|Forecast|תחזית;Финансы|Finances|כספים;Батарея|Battery|סוללה;Окупаемость|Payback|החזר השקעה;Оптимизация|Optimization|מיטוב;Настройки|Settings|הגדרות'
+  'Обзор|Overview|סקירה;Выработка|Generation|ייצור;Экспорт|Export|יצוא;Прогноз|Forecast|תחזית;Финансы|Finances|כספים;Батарея|Battery|סוללה;Окупаемость|Payback|החזר השקעה;Оптимизация|Optimization|מיטוב;Настройки|Settings|הגדרות;Сверка со счётом|Bill comparison|השוואה לחשבון'
   .split(';');
 const paths = ['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
@@ -146,6 +147,50 @@ function total(rows) {
   for (let k in rows[0])
     if (typeof rows[0][k] === 'number') o[k] = sum(rows, x => x[k]);
   return o
+}
+
+// ISO dates are local calendar labels. UTC arithmetic avoids DST off-by-one errors.
+const validDate=x=>typeof x==='string'&&/^20\d\d-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+function invoicePeriod(from,to,years){
+  if(!validDate(from)||!validDate(to)||from>to||to>=data.today||from<launch)return null;
+  const rows=[];
+  for(let stamp=Date.parse(from);stamp<=Date.parse(to);stamp+=86400000){
+    const date=new Date(stamp),key=date.toISOString().slice(0,10),y=date.getUTCFullYear(),m=date.getUTCMonth();
+    const source=years[y];
+    if(!source)return {need:y};
+    const r=source.rates[m],v=source.grid[key]||{};
+    let row=rows.at(-1);
+    if(!row||row.month!==key.slice(0,7)){
+      row={month:key.slice(0,7),from:key,days:0,exp:0,imp:0,buy:0,missing:0,price:r.price,bonus:r.bonus};
+      rows.push(row);
+    }
+    row.to=key;
+    row.days++;
+    row.norm=source.targets[m]*row.days/new Date(Date.UTC(y,m+1,0)).getUTCDate();
+    if(Number.isFinite(v.grid_export))row.exp+=v.grid_export;
+    else row.missing++;
+    if(Number.isFinite(v.grid_import)&&Number.isFinite(v.cheap)&&row.buy!==null){
+      row.imp+=v.grid_import;
+      row.buy+=v.cheap*r.night+(v.grid_import-v.cheap)*r.day;
+    }else row.buy=row.imp=null;
+  }
+  for(const row of rows){
+    if(row.missing)row.exp=row.regular=row.extra=row.basePay=row.urbanPay=row.sale=null;
+    else {
+      row.regular=Math.min(row.exp,row.norm);
+      row.extra=row.exp-row.regular;
+      row.basePay=row.exp*row.price;
+      row.urbanPay=row.regular*row.bonus;
+      row.sale=row.basePay+row.urbanPay;
+    }
+  }
+  const result={rows};
+  for(const k of ['days','norm','exp','imp','regular','extra','basePay','urbanPay','sale','buy']){
+    result[k]=rows.every(r=>Number.isFinite(r[k]))?sum(rows,r=>r[k]):null;
+  }
+  result.payout=result.sale;
+  result.net=result.payout===null||result.buy===null?null:result.payout-result.buy;
+  return result;
 }
 
 function settle(exp, norm, r = c) {
@@ -508,7 +553,8 @@ const helpText=[
 'Заряд показывает, сколько энергии поступило в батарею, разряд — сколько она отдала. Эквивалентные циклы равны суммарному разряду, делённому на номинальную ёмкость. Стоимость износа — оценка в шекелях, а не процент потери ёмкости.|Charge is energy entering the battery. Discharge is energy delivered. Equivalent cycles equal discharge divided by rated capacity. Wear is an estimated cost in shekels, not measured capacity loss.|טעינה היא האנרגיה שנכנסה לסוללה ופריקה היא האנרגיה שסיפקה. מחזורים שקולים הם הפריקה חלקי הקיבולת הנקובה. הבלאי הוא אומדן כספי ולא אחוז אובדן קיבולת.',
 'График начинается с суммы вложений со знаком минус. Когда линия достигает нуля, вложения окупились. На вкладке батареи учитывается дополнительная выгода по сравнению с той же станцией без батареи.|The graph starts at the negative initial investment. Reaching zero means the cost has been recovered. Battery benefit compares the same plant with and without storage.|הגרף מתחיל בעלות ההשקעה בסימן שלילי. הגעה לאפס מסמנת החזר השקעה. תועלת הסוללה מחושבת מול אותה מערכת ללא אגירה.',
 'Сравниваются способы распределения энергии между домом, сетью и батареей. «Сохранено от ограничения» показывает, сколько кВт·ч батарея приняла сверх доступного экспорта. Итог учитывает также стоимость износа при разряде.|Compare how electricity is shared between the home, grid and battery. Captured surplus is energy stored beyond available export capacity. The result includes estimated wear from discharge.|השוואת חלוקת החשמל בין הבית, הרשת והסוללה. עודפים שנוצלו הם האנרגיה שנאגרה מעבר למגבלת היצוא. התוצאה כוללת עלות בלאי בפריקה.',
-'Здесь показаны параметры выбранного месяца. Тарифы указаны за один кВт·ч. Мощность заряда и разряда измеряется в кВт, а запас энергии в батарее — в кВт·ч. Изменения вносятся через настройки интеграции.|These settings apply to the selected month. Prices are per kWh. Charging and discharge power are in kW, stored energy in kWh. Edit values in integration options.|כאן מוצגים ערכי החודש שנבחר. המחירים לקוט״ש. הספקי טעינה ופריקה בקילוואט ואנרגיה אגורה בקוט״ש. לעדכון פתחו את הגדרות האינטגרציה.'
+'Здесь показаны параметры выбранного месяца. Тарифы указаны за один кВт·ч. Мощность заряда и разряда измеряется в кВт, а запас энергии в батарее — в кВт·ч. Изменения вносятся через настройки интеграции.|These settings apply to the selected month. Prices are per kWh. Charging and discharge power are in kW, stored energy in kWh. Edit values in integration options.|כאן מוצגים ערכי החודש שנבחר. המחירים לקוט״ש. הספקי טעינה ופריקה בקילוואט ואנרגיה אגורה בקוט״ש. לעדכון פתחו את הגדרות האינטגרציה.',
+'Сравните выплату за экспорт за точные даты счёта. Urban ограничен долей норматива за выбранные дни каждого месяца. Покупки показаны отдельно. Штраф автоматически не вычитается.|Match the exact bill dates. Urban is capped at the prorated target for each month. Imports are separate. No automatic penalty.|בחרו את תאריכי החשבון. התוספת מוגבלת ליעד היחסי בכל חודש. רכישות מוצגות בנפרד. אין הפחתת קנס אוטומטית.',
 ];
 const wearTitle='Стоимость износа батареи|Battery wear cost|עלות בלאי הסוללה';
 function wearInfo(){
@@ -539,6 +585,88 @@ function peakPanel(o,monthName){
       note('Для каждой поправки нужно 3 дня измерений за этот календарный месяц любого года. До этого множитель равен 1. Прогноз интеграции уже откалиброван и используется без повторной поправки.|Each factor needs 3 days for this calendar month across years. Until then it stays at 1. The live forecast is already calibrated and is used as supplied.|לכל מקדם דרושים 3 ימים מאותו חודש על פני השנים. עד אז המקדם הוא 1. תחזית האינטגרציה כבר מכוילת ואין תיקון כפול.'));
 }
 
+const years={[Y]:data};
+const yesterday=new Date(Date.parse(data.today)-86400000).toISOString().slice(0,10);
+const endDate=Y<+data.today.slice(0,4)?Y+'-12-31':yesterday;
+let invoice={from:[launch,endDate.slice(0,8)+'01'].sort().at(-1),to:endDate,paid:'',meter:''};
+let pendingDelete=-1,port,waitingYear,savedBills=[],saveNotice='';
+const numericBill=x=>typeof x==='string'&&(x===''||/^-?\d{1,12}([.,]\d{1,6})?$/.test(x));
+const validBill=b=>b&&validDate(b.from)&&validDate(b.to)&&['paid','meter'].every(k=>numericBill(b[k]));
+window.addEventListener('message',event=>{
+  if(event.source!==parent||event.data!=='syf-bills'||!event.ports[0]||port)return;
+  port=event.ports[0];
+  port.onmessage=({data:msg})=>{
+    if(msg.year){
+      waitingYear=null;
+      if(msg.report)years[msg.year]=msg.report;
+      else {if(P===9)$('#results').innerHTML=note('Ошибка загрузки. Повторите расчёт.|Load failed. Retry the calculation.|טעינה נכשלה. נסו שוב.');return;}
+    }
+    if(Array.isArray(msg.saved))savedBills=msg.saved.filter(validBill);
+    if(msg.notice)saveNotice=msg.notice;
+    if(P===9){$('#history').innerHTML=historyView();calculateBill();}
+  };
+  port.postMessage({read:true});
+});
+function historyView(){
+  return (saveNotice?note(saveNotice):'')+savedBills.map((b,i)=>'<div class="tools">'+
+    btn(b.from+' — '+b.to,'openBill('+i+')')+btn(pendingDelete===i?'Подтвердить удаление|Confirm deletion|אישור מחיקה':'Удалить|Delete|מחיקה','removeBill('+i+')')+'</div>').join('');
+}
+function openBill(i){invoice={...savedBills[i]};saveNotice='';render();}
+function removeBill(i){
+  if(pendingDelete!==i){pendingDelete=i;$('#history').innerHTML=historyView();return;}
+  pendingDelete=-1;
+    port.postMessage({save:savedBills.filter((_,j)=>i!==j)});
+}
+function saveBill(){
+  if(!calculateBill()||!port)return;
+  pendingDelete=-1;
+  port.postMessage({save:[invoice,...savedBills.filter(b=>b.from!==invoice.from||b.to!==invoice.to)]});
+}
+function invoiceView(){
+  const field=(k,label,date=false)=>'<label>'+t(label)+'<input id="inv-'+k+'" onchange="calculateBill()" type="'+(date?'date':'text')+'" '+
+    (date?'min="'+launch+'" max="'+yesterday+'"':'inputmode="decimal"')+' value="'+((date?validDate(invoice[k]):numericBill(invoice[k]))?invoice[k]:'')+'"></label>';
+  return panel('Период по счёту|Billing period|תקופת החשבון','<div class="fields invoice">'+
+    field('from','С даты включительно|From, inclusive|מתאריך כולל',true)+field('to','По дату включительно|Through, inclusive|עד תאריך כולל',true)+
+    field('meter','Экспорт по счёту, кВт·ч|Billed export, kWh|יצוא בחשבון, קוט״ש')+
+    field('paid','Фактическая выплата, ₪|Actual payout, ₪|זיכוי בפועל, ₪')+
+    '</div><p>'+t('Показания из счёта и выплату укажите положительными числами или оставьте пустыми.|Enter positive bill figures or leave blank.|הזינו ערכים חיוביים מהחשבון או השאירו ריק.')+'</p><div class="tools">'+
+    btn('Рассчитать|Calculate|חישוב','calculateBill()',true)+btn('Сохранить сверку|Save comparison|שמירת השוואה','saveBill()')+'</div>')+
+    '<div id="results" aria-live="polite"></div>'+panel('Сохранено в этом браузере|Saved in this browser|נשמר בדפדפן זה',
+    '<p>'+t('Сохраняются даты и введённые суммы. При открытии данные счётчиков пересчитываются.|Dates and entries are stored. Reopening recalculates meter data.|התאריכים והערכים נשמרים. בפתיחה נתוני המונים מחושבים מחדש.')+'</p><div id="history">'+historyView()+'</div>');
+}
+function calculateBill(){
+  const out=$('#results');
+  for(const k of ['from','to','paid','meter'])invoice[k]=$('#inv-'+k).value.trim().replace(/^\+/,'');
+  const num=k=>Number(invoice[k].replace(',','.'));
+  if(!validBill(invoice)||num('meter')<0||num('paid')<0){
+    out.innerHTML=note('Проверьте даты и числовые значения.|Check dates and amounts.|בדקו תאריכים וסכומים.');return false;
+  }
+  const r=invoicePeriod(invoice.from,invoice.to,years);
+  if(!r){out.innerHTML=note('Выберите завершённые дни после запуска в правильном порядке.|Choose completed days from commissioning in order.|בחרו ימים שהסתיימו החל מההפעלה לפי הסדר.');return false;}
+  if(r.need){
+    out.innerHTML=note('Загрузка|Loading|טוען')+' '+r.need;
+    if(port&&waitingYear!==r.need){waitingYear=r.need;port.postMessage({year:r.need});}
+    return false;
+  }
+  const energy=v=>v===null?'—':N(v,3)+' '+u();
+  out.innerHTML=panel(invoice.from+' — '+invoice.to+' · '+r.days+' '+t('дн.|days|ימים'),
+    pair('Экспорт по счётчику|Metered export|יצוא לפי מונה',energy(r.exp))+
+    (invoice.meter?pair('Экспорт минус счёт|Meter minus bill|מונה פחות חשבון',energy(r.exp===null?null:r.exp-num('meter'))):'')+
+    pair('Норматив за выбранные дни|Prorated target|יעד יחסי',energy(r.norm))+
+    pair('Объём с доплатой Urban|Urban eligible|כמות זכאית לתוספת',energy(r.regular))+
+    pair('Сверх норматива|Above target|מעל היעד',energy(r.extra))+
+    pair('Базовая оплата экспорта|Base export payment|תשלום בסיס ליצוא',money(r.basePay))+
+    pair('Доплата Urban|Urban bonus|תוספת עירונית',money(r.urbanPay))+
+    pair('Ожидаемая выплата|Expected payout|זיכוי צפוי',money(r.payout))+
+    (invoice.paid?pair('Расчёт минус фактическая выплата|Expected minus paid|צפי פחות זיכוי בפועל',money(r.payout===null?null:r.payout-num('paid'))):'')+
+    pair('Покупка из сети|Grid purchases|רכישה מהרשת',energy(r.imp)+' · '+money(r.buy))+
+    pair('Баланс после покупок|Net after purchases|יתרה אחרי רכישות',money(r.net))+
+    (r.exp===null||r.buy===null?note('Прочерк означает пропуски в показаниях. Прогноз не подставляется.|Dashes indicate missing readings. No forecasts used.|מקף מציין נתונים חסרים. אין השלמה מתחזית.'):''))
+    +panel('Разбивка по месяцам|Monthly breakdown|פירוט חודשי',table(['Период|Period|תקופה','Дни|Days|ימים',quota,exT,'Urban ₪','Продажа с Urban, ₪|Sales incl. Urban, ₪|מכירה כולל תוספת, ₪','Покупка, ₪|Imports, ₪|רכישה, ₪'],
+      r.rows.map(v=>[v.from+' – '+v.to,v.days,energy(v.norm),energy(v.exp),money(v.urbanPay),money(v.sale),money(v.buy)])));
+  return true;
+}
+
 function render() {
   document.documentElement.dir = L === 2 ? 'rtl' : 'ltr';
   document.documentElement.lang = ['ru', 'en', 'he'][L];
@@ -547,7 +675,7 @@ function render() {
   $('.tip').hidden = true;
   $('#brand').innerHTML = icon(1, 34) + '<b>Solar Yield<small>Forecast</small></b>';
   $('nav').innerHTML = names.map((n, i) => '<button class="' + (P === i ? 'on' : '') + '" onclick="go(' + i + ')">' + icon(
-    i) + t(n) + '</button>').join('');
+    i===9?4:i) + t(n) + '</button>').join('');
   Object.assign(c, data.rates[M]);
   D=Math.min(D,days(M)-1);
   let mn = months(),
@@ -557,7 +685,7 @@ function render() {
     lbl = arr(days(M), i => i + 1),
     ds = x.ds;
   let head = '<header><div><h1>' + t(names[P]) + '</h1><small>' + Y + ' · ' + N(sum(c.groups, g => g[3]), 2) + ' kWp · ' +
-    data.today + '</small></div><div class=tools>' + sel(mn, M, 'M=+this.value;D=0;render()') + sel(['RU', 'EN', 'HE'], L,
+    data.today + '</small></div><div class=tools>' + (P===9?'':sel(mn, M, 'M=+this.value;D=0;render()')) + sel(['RU', 'EN', 'HE'], L,
       'L=+this.value;render()') + '<button aria-label="Theme" onclick="dark=!dark;render()">' + icon(dark ? 1 : 9) +
     '</button></div></header>';
   const actual = t('По показаниям|Measured|מדידה'),
@@ -664,11 +792,12 @@ function render() {
       'Сценарии моделируют полные месяцы эксплуатации. Для ближайших дат берётся прогноз интеграции, далее расчётный ориентир. Меняется солнечная энергия будущих дней. Это не показания счётчиков.|Full operating months are simulated using near-term integration forecasts and modeled reference thereafter. Future solar input varies. These are not meter readings.|תרחישים לחודשי פעילות מלאים לפי תחזית קרובה ואומדן להמשך. השינוי חל על ייצור עתידי. אין אלו קריאות מונה.'
       );
   }
-  if (P === 4) body = panel('Расчёт за месяц|Monthly settlement|חישוב חודשי', (x.bill ? payments(x.bill) : missing) + pair(
+  if (P === 9) body=invoiceView();
+  if (P === 4) body = btn(names[9],'go(9)',true)+panel('Расчёт за месяц|Monthly settlement|חישוב חודשי', (x.bill ? payments(x.bill) : missing) + pair(
     'Покупка со скидкой|Discounted imports|רכישה בהנחה', x.cheap == null ? '—' : cash(x.cheap * c.night)) + pair(
     'Покупка без скидки|Standard imports|רכישה רגילה', x.imp == null ? '—' : cash((x.imp - x.cheap) * c.day)) + pair(
-    fineT, money(x.fine)) + pair('Продажа минус покупки и штраф|Sales less purchases and penalty|מכירה פחות רכישות וקנס',
-    money(x.balance))) + panel(String(Y), table([monthT, 'База|Base|בסיס', 'Urban', impT, fineT, 'Σ ₪'], all.map((v,
+    fineT, money(x.fine)) + pair('За экспорт с Urban до удержаний|Export with Urban before deductions|יצוא כולל תוספת לפני ניכויים',money(x.bill?.sale)) + pair('Продажа минус покупки и штраф|Sales less purchases and penalty|מכירה פחות רכישות וקנס',
+    money(x.balance))) + panel(String(Y), table([monthT, 'База|Base|בסיס', 'Urban', 'Покупки, ₪|Purchases, ₪|רכישות, ₪', fineT, 'Чистый баланс, ₪|Net balance, ₪|יתרה, ₪'], all.map((v,
     i) => [mn[i], money(v.bill?.basePay), money(v.bill?.urbanPay), money(v.buy), money(v.fine), money(v.balance)]))) + info;
   if (P === 5) body = grid(card('Заряд|Charge|טעינה', maybe(x.charge), actual, 5, u()), card('Разряд|Discharge|פריקה', maybe(
     x.out), actual, 5, u()), card('Эквивалентные полные циклы|Equivalent full cycles|מחזורים מלאים שקולים', x.out == null ? '—' : N(x.out / c.capacity, 2), en(c.capacity),
@@ -794,6 +923,7 @@ function render() {
     ) : '') + body + '<footer>' + t(
     'Оценки сценарные. Управление оборудованием отключено.|Scenario estimates only. No equipment control.|אומדנים בלבד ללא שליטה בציוד.'
     ) + '</footer>';
+  if(P===9)calculateBill();
   draw()
 }
 

@@ -718,7 +718,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-11-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-12-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -807,7 +807,7 @@ class SolarYieldForecastPanel extends HTMLElement {
     status.textContent='…';
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.11.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.12.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');
@@ -822,6 +822,30 @@ class SolarYieldForecastPanel extends HTMLElement {
       frame.style.cssText='width:100%;height:80vh;border:0;flex-basis:100%';
       const payload=JSON.stringify({...data,lang,dark:!!this._hass.themes?.darkMode}).replaceAll('<','\\u003c');
       frame.srcdoc=html.replace('/*BALANCE_DATA*/null',()=>payload);
+      // A dedicated port keeps billing data scoped to this admin frame.
+      const entry=this._config().entry_id,user=this._hass.user.id;
+      const key='solar-yield-bills:'+user+':'+entry;
+      frame.addEventListener('load',()=>{
+        const {port1,port2}=new MessageChannel();
+        const active=()=>pane.contains(frame)&&this._hass.user?.is_admin&&this._hass.user.id===user&&this._config().entry_id===entry;
+        port1.onmessage=async({data:request})=>{
+          if(!active())return;
+          const year=request.year;
+          if(Number.isInteger(year)&&year>=2000&&year<=now){
+            try{
+              const report=await this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(entry)+'/'+year);
+              if(active())port1.postMessage({year,report:{grid:report.grid,rates:report.rates,targets:report.targets}});
+            }catch{port1.postMessage({year,report:null});}
+            return;
+          }
+          try{
+            if(Array.isArray(request.save))localStorage.setItem(key,JSON.stringify(request.save));
+            port1.postMessage({saved:JSON.parse(localStorage.getItem(key)||'[]'),
+              notice:request.save?'Сохранено|Saved|נשמר':''});
+          }catch{port1.postMessage({notice:'Локальное хранилище недоступно|Browser storage unavailable|אין גישה לאחסון מקומי'});}
+        };
+        if(active())frame.contentWindow.postMessage('syf-bills','*',[port2]);
+      },{once:true});
       status.remove();pane.append(frame);
     }catch{
       status.textContent=translate('Could not load energy balance|Не удалось загрузить баланс|טעינת המאזן נכשלה');

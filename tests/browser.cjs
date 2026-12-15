@@ -237,6 +237,8 @@ const fs=require('node:fs');
  await page.evaluate(balanceHtml=>{
    document.querySelectorAll("solar-comparison-card[expanded]").forEach(card=>card.removeAttribute("expanded"));
    const panel=window.panelFixture;
+   const store=new Map();
+   Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)}});
    const oldFetch=window.fetch;
    window.fetch=(url,...args)=>String(url).includes('/balance.html')?Promise.resolve(new Response(balanceHtml)):oldFetch(url,...args);
    panel.panel={config:{...panel.panel.config,entry_id:'test'}};
@@ -252,7 +254,7 @@ const fs=require('node:fs');
  await app.locator('.energy').click();
  const frame=app.frameLocator('iframe');
  await frame.locator('nav button').first().waitFor({timeout:5000});
- for(let i=0;i<9;i++){
+ for(let i=0;i<10;i++){
    await frame.locator('nav button').nth(i).click();
    assert.equal(await frame.locator('nav button.on').innerText(),await frame.locator('h1').innerText());
    assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
@@ -267,6 +269,24 @@ const fs=require('node:fs');
      await frame.locator('header select').first().selectOption('6');
      assert.notEqual(await summary.locator('b').first().innerText(),december);
      await frame.locator('header select').first().selectOption('11');
+   }
+   if(i===9){
+     await frame.locator('#inv-from').fill('2026-09-30');
+     await frame.locator('#inv-to').fill('2026-11-25');
+     await frame.locator('#inv-paid').fill('2100,50');
+     await frame.locator('#inv-meter').fill('4000');
+     await frame.getByRole('button',{name:'Рассчитать',exact:true}).click();
+     assert.match(await frame.locator('#results').innerText(),/57 дн/);
+     assert.match(await frame.locator('#results').innerText(),/пропуски/);
+     await frame.getByRole('button',{name:'Сохранить сверку'}).click();
+     const saved=frame.locator('#history button').first();
+     await saved.waitFor({timeout:5000});
+     await frame.locator('#inv-meter').fill('123');
+     await saved.click();
+     assert.equal(await frame.locator('#inv-meter').inputValue(),'4000');
+     await frame.getByRole('button',{name:'Удалить',exact:true}).click();
+     await frame.getByRole('button',{name:'Подтвердить удаление'}).click();
+     await saved.waitFor({state:'detached',timeout:5000});
    }
    if(i===6){
      await frame.getByRole('button',{name:'Батарея',exact:true}).last().click();
@@ -294,7 +314,7 @@ const fs=require('node:fs');
    await page.setViewportSize({width,height:820});
    assert.ok(await app.locator('main section button.action').evaluateAll(btns=>btns.length===2&&btns.every(b=>b.scrollWidth<=b.clientWidth+1&&b.clientHeight>=44)));
    await frame.locator('header select').last().selectOption(language);
-   for(let i=0;i<9;i++){
+   for(let i=0;i<10;i++){
      await frame.locator('nav button').nth(i).click();
      const overflow=await frame.locator('html').evaluate(el=>el.scrollWidth-el.clientWidth);
      assert.ok(overflow<3,'Overflow '+overflow+' on page '+i+' width '+width);

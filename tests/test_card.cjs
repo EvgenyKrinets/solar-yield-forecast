@@ -213,7 +213,7 @@ function balanceModel(){
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
    options:{load:38,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks})',{fixture},{timeout:2000});
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -313,4 +313,42 @@ test('monthly peak is independent from daily energy calibration and date selecto
  assert.notEqual(july.rows[0].physical.kw,july.rows[25].physical.kw);
  assert.equal(solar(11,0)[48].pv,solar(11,0)[48].ref*.835);
  assert.equal(solar(6,0)[48].pv,solar(6,0)[48].ref);
+});
+
+test('bill dates inclusive, partial months, no purchase deduction from payout',()=>{
+ const {invoicePeriod,data}=balanceModel();
+ data.targets.splice(8,3,2347.5,1780.5,1366.5);
+ for(let i=0;i<57;i++){
+   const day=new Date(Date.UTC(2026,8,30+i)).toISOString().slice(0,10);
+   data.grid[day]={grid_export:80,grid_import:3,cheap:1};
+ }
+ const run=()=>invoicePeriod('2026-09-30','2026-11-25',{2026:data});
+ const b=run();
+ assert.equal(b.days,57);
+ assert.equal(b.norm,2997.5);
+ assert.equal(b.exp,4560);
+ assert.equal(b.urbanPay.toFixed(2),'179.85');
+ assert.equal(b.payout.toFixed(2),'2368.65');
+ assert.equal(b.buy.toFixed(2),'103.17');
+ assert.equal(b.net.toFixed(2),'2265.48');
+ data.grid['2026-09-30'].grid_import=null;
+ assert.equal(run().payout,b.payout);
+ assert.equal(run().net,null);
+ data.grid['2026-09-30'].grid_export=0;
+ assert.equal(run().regular,2997.5-78.25);
+ assert.equal(run().payout.toFixed(2),'2325.55');
+ delete data.grid['2026-10-25'];
+ assert.equal(run().payout,null);
+ assert.equal(run().rows[2].exp,2000);
+});
+test('bill ranges respect leap days, year transitions and historical prices',()=>{
+ const {invoicePeriod,data}=balanceModel();
+ const years={2024:data,2025:{...data,rates:data.rates.map(r=>({...r,price:.5}))}};
+ for(const d of ['2024-02-29','2024-12-31','2025-01-01'])data.grid[d]={grid_export:10,grid_import:0,cheap:0};
+ assert.equal(invoicePeriod('2024-02-29','2024-02-29',years).norm,3006/29);
+ assert.equal(invoicePeriod('2024-12-31','2025-01-01',years).payout,11);
+ assert.equal(invoicePeriod('2024-12-31','2025-01-01',{}).need,2024);
+ assert.equal(invoicePeriod('2025-02-29','2025-03-01',years),null);
+ assert.equal(invoicePeriod('2025-03-02','2025-03-01',years),null);
+ assert.equal(invoicePeriod(data.today,data.today,years),null);
 });
