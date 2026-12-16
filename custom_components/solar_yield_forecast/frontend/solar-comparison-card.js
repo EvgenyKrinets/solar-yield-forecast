@@ -718,7 +718,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-12-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-13-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -807,7 +807,7 @@ class SolarYieldForecastPanel extends HTMLElement {
     status.textContent='…';
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.12.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.13.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');

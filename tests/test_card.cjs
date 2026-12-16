@@ -211,9 +211,9 @@ function balanceModel(){
    groups:[[21,10,290,14.07],[10,30,290,6.7],[10,15,30,6.7],[5,30,30,3.35],[2,30,130,1.34]],
    grid:{},pv:{},forecast:{},targets:Array(12).fill(3006),
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
-   options:{load:38,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
+   options:{load:38,capacity:40,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod})',{fixture},{timeout:2000});
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,planMorning,configureMorning,scheduledStep,rankModes})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -351,4 +351,85 @@ test('bill ranges respect leap days, year transitions and historical prices',()=
  assert.equal(invoicePeriod('2025-02-29','2025-03-01',years),null);
  assert.equal(invoicePeriod('2025-03-02','2025-03-01',years),null);
  assert.equal(invoicePeriod(data.today,data.today,years),null);
+});
+
+test('forecast-guided sale leaves 10 percent or only the required space, with home priority',()=>{
+ const {planMorning,scheduledStep,c}=balanceModel();
+ const r={day:.64,night:.53};
+ function run(soc,peak,n=24,s=6){
+   const rows=Array.from({length:n+16},(_,i)=>({pv:i<n?0:peak,load:2,discount:false}));
+   const plan=planMorning(rows,.25,soc,s,r,true);
+   let sold=0;
+   for(let i=0;i<n;i++){
+     const a=scheduledStep(plan,i,0,2,soc,.25,s,false,r);
+     assert.ok(a.exp<=c.cap/4+1e-8&&a.out<=c.limit/4+1e-8);
+     assert.ok(Math.abs(a.out+a.imp-a.exp-.5)<1e-8);
+     assert.ok(a.soc>=0);
+     sold+=a.exp;soc=a.soc;
+   }
+   return {soc,sold,plan};
+ }
+ const full=run(36,28);
+ assert.ok(Math.abs(full.soc)<1e-8);
+ assert.ok(Math.abs(full.sold-(36*Math.sqrt(.9)-12))<1e-8);
+ assert.equal(c.capacity-full.plan.usable,4);
+ const partial=run(36,22);
+ assert.ok(Math.abs(partial.soc-(36-20*Math.sqrt(.9)))<1e-8);
+ assert.equal(run(36,17).sold,0);
+ assert.equal(run(10,22).sold,0);
+ assert.equal(run(36,28,1).sold,2);
+ assert.equal(run(0,28,24,1).sold,0);
+ c.limit=28;
+ assert.equal(run(36,28,1).sold,15/4);
+ c.inverter=12;
+ assert.equal(run(36,28,1).sold,10/4);
+ c.usable=32;
+ assert.equal(run(32,28).plan.usable,32);
+});
+test('morning sale is opt-in and settles with total exports and wear only once',()=>{
+ const {sim,configureMorning,selectSurplus,c}=balanceModel();
+ selectSurplus(true);
+ const off=sim(5);
+ assert.equal(off.morningExport,0);
+ configureMorning({enabled:true});
+ const on=sim(5);
+ assert.ok(on.morningExport>0);
+ assert.ok(Math.abs(on.pv+on.out+on.imp-on.load-on.charge-on.exp)<1e-6);
+ assert.ok(Math.abs(on.net-(on.baseline-on.buy+on.sale-on.fine-on.out*c.wear))<1e-6);
+ assert.equal(on.ds[0].morningExport,0);
+ assert.equal(sim(5,1).morningExport,0);
+ assert.equal(sim(5,6,false).net,off.net);
+ for(const day of on.detail){
+   const first=day.findIndex(h=>h.pv+h.loss>=.025);
+   assert.ok(day.slice(first).every(h=>h.morningExport===0));
+ }
+});
+test('recommendation ranks both morning states, excludes reference scenarios and respects selection',()=>{
+ const {rankModes,configureMorning,selectSurplus}=balanceModel();
+ configureMorning({enabled:true});selectSurplus(true);
+ const {rows,references,best,selected}=rankModes(6);
+ assert.equal(rows.length,14);
+ assert.equal(references.length,3);
+ assert.ok(rows.every(x=>![1,2,3].includes(x.s)&&x.net<=best.net+.01));
+ assert.equal(rows.filter(x=>x.selected).length,1);
+ assert.equal(selected.s,6);
+ assert.equal(selected.sell,true);
+});
+test('night charging cannot refill reserved space or run alongside morning export',()=>{
+ const {planMorning,scheduledStep,c}=balanceModel();
+ const r={day:.64,night:.53};
+ const rows=Array.from({length:48},(_,i)=>({pv:i<24?0:28,load:2,discount:i<24}));
+ for(const initial of [0,36]){
+   let soc=initial,sold=0;
+   const plan=planMorning(rows,.25,initial,5,r,true);
+   for(let i=0;i<24;i++){
+     const a=scheduledStep(plan,i,0,2,soc,.25,5,true,r);
+     assert.equal(a.charge,0);
+     assert.ok(a.exp<=c.cap*.25);
+     assert.ok(a.imp===0||a.exp===0);
+     sold+=a.exp;soc=a.soc;
+   }
+   assert.ok(soc<1e-8);
+   assert.equal(sold>0,initial>0);
+ }
 });

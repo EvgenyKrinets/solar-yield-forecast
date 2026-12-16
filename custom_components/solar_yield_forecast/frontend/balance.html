@@ -15,6 +15,9 @@
   .key{flex-wrap:wrap}.tip{max-width:88vw}.fields{grid-template-columns:minmax(0,1fr)}
 }
 .invoice label{min-width:0;display:grid;gap:6px;align-content:end}.invoice input{min-width:0;width:100%;min-height:44px}#history .tools{margin-top:10px}
+.winner{border:2px solid var(--a)}.winner h3{color:var(--a);font-size:19px;line-height:1.4}
+.winner p{line-height:1.55}.winner tbody tr:first-child{background:var(--t);font-weight:bold}
+.compare-box{padding:10px 0;margin:8px 0;min-width:0}.compare-box summary{cursor:pointer;padding:12px 8px;border-radius:10px;background:var(--t);line-height:1.4}
 </style>
 <aside><div class=brand id=brand></div><nav></nav></aside><main></main><div class=tip hidden></div>
 <script>
@@ -220,8 +223,8 @@ function household(h) {
   return h>=11 && h<15 ? c.noon_load : shape*cl(c.load-4*c.noon_load)/35;
 }
 
-function dispatch(pv, load, soc, dt, s, discount, r, common=0) {
-  const w=Math.sqrt(c.eff/100), usable=s===1?0:c.usable;
+function dispatch(pv, load, soc, dt, s, discount, r, common=0, capacity=c.usable, skipGridCharge=false) {
+  const w=Math.sqrt(c.eff/100), usable=s===1?0:capacity;
   const cap=cl(Math.min(c.inverter-Math.min(load,pv)-common, (s===3?c.inverter:c.cap)-common));
   const spare=pv-load, excess=cl(spare-cap);
   // Reserve export headroom before charging. Intermediate policies allow
@@ -232,7 +235,7 @@ function dispatch(pv, load, soc, dt, s, discount, r, common=0) {
   if ((s===4||s===7)&&discount&&r.day>r.night*100/c.eff+c.wear) out=0;
   if(s===5&&discount&&spare<0){
     out=0;
-    charge=Math.min(c.inverter,c.charge_kw,cl(usable-soc)/dt/w);
+    charge=skipGridCharge?0:Math.min(c.inverter,c.charge_kw,cl(usable-soc)/dt/w);
   }
   const flow=spare-charge+out;
   return {
@@ -263,6 +266,65 @@ function measuredHours(m) {
   return hours;
 }
 
+// SOC is DC energy above the accessible floor. Keep at least 10% of nominal
+// capacity and respect any stricter usable-energy setting.
+const morning={enabled:false};
+const usableFor=enabled=>enabled?Math.min(c.usable,.9*c.capacity):c.usable;
+function configureMorning(changes){
+  Object.assign(morning,changes);
+  monthlyCache.clear();
+}
+function planMorning(rows,dt,soc,s,r,enabled){
+  if(!enabled||s===1)return null;
+  const usable=usableFor(true),w=Math.sqrt(c.eff/100);
+  const dawn=rows.findIndex(x=>x.pv>=.1);
+  const plan={dawn,usable,target:usable,need:0,sales:[],active:false};
+  if(dawn<0)return plan;
+  // Only reserve space for solar energy that would otherwise be curtailed.
+  for(const {pv,load,common=0} of rows){
+    const cap=cl(Math.min(c.inverter-Math.min(pv,load)-common,(s===3?c.inverter:c.cap)-common));
+    plan.need+=Math.min(c.charge_kw,cl(pv-load-cap))*dt*w;
+  }
+  plan.target=cl(usable-plan.need);
+  if(!dawn||soc<=plan.target+1e-8)return plan;
+  // Budget house demand first. Do not buy additional night energy to trigger a sale.
+  const slots=[];
+  let available=soc;
+  for(let i=0;i<dawn;i++){
+    const {pv,load,discount,common=0}=rows[i];
+    const normal=dispatch(pv,load,available,dt,s,discount,r,common,usable,true);
+    available=normal.soc;
+    const deficit=cl(load-pv);
+    const maxExtra=cl(Math.min(c.limit-deficit,c.inverter-load-common,c.cap-common));
+    slots.push({extra:pv<=load&&maxExtra>0?maxExtra*dt:0,house:cl(deficit*dt-normal.out)});
+  }
+  // Work backwards to finish as close as possible to the start of production.
+  let budget=cl(available-plan.target)*w;
+  for(let i=dawn-1;i>=0&&budget>1e-8;i--){
+    const {extra,house}=slots[i];
+    if(extra<=0||budget<=house+1e-8)continue;
+    const sold=Math.min(extra,budget-house);
+    plan.sales[i]=sold;
+    plan.active=true;
+    budget-=sold+house;
+  }
+  return plan;
+}
+function scheduledStep(plan,i,pv,load,soc,dt,s,discount,r,common=0){
+  // Avoid refilling the reserved space from the grid before dawn.
+  if(plan&&s===5&&discount&&i<plan.dawn&&pv<load&&plan.need>0&&!plan.active){
+    const flow=dispatch(pv,load,soc,dt,s,discount,r,common,Math.max(soc,plan.target));
+    return flow;
+  }
+  const sold=plan?.sales[i];
+  if(!sold)return dispatch(pv,load,soc,dt,s,discount,r,common,plan?.usable,plan?.active&&i<plan.dawn);
+  const w=Math.sqrt(c.eff/100),house=cl(load-pv)*dt;
+  const out=Math.min(house+sold,soc*w);
+  const exported=cl(out-house);
+  return {soc:cl(soc-out/w),exp:common*dt+exported,imp:common*dt+cl(house-out),
+    out,charge:0,loss:0,rescued:0,fromGrid:0,diverted:0,morningExport:exported};
+}
+
 let surplusOnly=false;
 function selectSurplus(value){
   surplusOnly=value;
@@ -272,13 +334,23 @@ const monthlyCache=new Map();
 function compareMonth(m) {
   if(monthlyCache.has(m))return monthlyCache.get(m);
   const hours=measuredHours(m),r=data.rates[m];
+  const byDay=arr(days(m),()=>[]);
+  for(const row of hours||[]){
+    row.discount=rate(row.h,new Date(Y,m,row.d+1).getDay(),r);
+    byDay[row.d].push(row);
+  }
   function replay(s) {
     if(!hours)return sim(m,s);
     let soc=0,exp=0,imp=0,out=0,charge=0,buy=0,baseline=0,rescued=0,loss=0;
+    let plan,index=0;
     for(const row of hours) {
-      const discount=rate(row.h,new Date(Y,m,row.d+1).getDay(),r);
+      if(s!==-1&&morning.enabled&&index===0){
+        plan=planMorning(byDay[row.d],1,soc,s,r,true);
+      }
+      const discount=row.discount;
       const price=discount?r.night:r.day;
-      const a=s===-1?row:dispatch(row.pv,row.load,soc,1,s,discount,r,row.common);
+      const a=s===-1?row:scheduledStep(plan,index,row.pv,row.load,soc,1,s,discount,r,row.common);
+      index=(index+1)%byDay[row.d].length;
       if(s!==-1) soc=a.soc;
       exp+=a.exp;imp+=a.imp;out+=a.out;charge+=a.charge;
       baseline+=row.load*price;buy+=a.imp*price;
@@ -314,7 +386,7 @@ function paybackSeries(cost,monthly,firstMonth) {
   return {points,months};
 }
 
-function sim(m, s = surplusOnly ? 6 : 0) {
+function sim(m, s = surplusOnly ? 6 : 0, sellMorning=morning.enabled) {
   let r = data.rates[m],
     soc = 0,
     groups = c.groups.map(() => 0),
@@ -324,6 +396,8 @@ function sim(m, s = surplusOnly ? 6 : 0) {
   let ds = arr(count, d => {
     let wd = new Date(Y, m, d + 1).getDay(),
       a = solar(m, d),
+      plan=sellMorning&&s!==1?planMorning(a.map(({pv},i)=>({pv,load:household(i/4),
+        discount:rate(i/4,wd,r)})),.25,soc,s,r,true):null,
       series = a.map(({
         pv,
         ref,
@@ -333,15 +407,23 @@ function sim(m, s = surplusOnly ? 6 : 0) {
           discount = rate(h, wd, r),
           p = discount && s !== 2 ? r.night : r.day,
           load = household(h);
-        const a=dispatch(pv,load,soc,.25,s,discount,r);
+        const a=scheduledStep(plan,i,pv,load,soc,.25,s,discount,r);
         soc=a.soc;
         g.forEach((x,k)=>groups[k]+=x*cl(pv-4*a.loss)/(pv||1)/4);
-        return {pv:cl(pv/4-a.loss),ref:ref/4,exp:a.exp,imp:a.imp,loss:a.loss,
+        return {stored:soc,pv:cl(pv/4-a.loss),ref:ref/4,exp:a.exp,imp:a.imp,loss:a.loss,
           buy:a.imp*p,baseline:load*p/4,out:a.out,charge:a.charge,load:load/4,
-          cheap:discount&&s!==2?a.imp:0,rescued:a.rescued,fromGrid:a.fromGrid,diverted:a.diverted};
+          morningExport:a.morningExport||0,cheap:discount&&s!==2?a.imp:0,rescued:a.rescued,fromGrid:a.fromGrid,diverted:a.diverted};
       });
     detail.push(series);
-    return total(series)
+    const day=total(series);
+    delete day.stored;
+    if(plan){
+      day.requiredRoom=Math.min(plan.need,plan.usable);
+      day.atDawn=plan.dawn>0?series[plan.dawn-1].stored:series[0].stored;
+      day.fullRoomRequested=+(plan.need>=plan.usable&&plan.usable>0);
+      day.roomShortfall=cl(day.atDawn-plan.target);
+    }
+    return day;
   });
   let o = total(ds),
     bill = settle(o.exp, norm, r),
@@ -362,6 +444,24 @@ function sim(m, s = surplusOnly ? 6 : 0) {
     m
   }
 }
+// Compare operational strategies on the same 15-minute input. Reference
+// cases (no battery, no discount, unrestricted export) never win.
+function rankModes(m){
+  const rows=[],references=[];
+  for(const s of [0,4,5,6,7,8,9,1,2,3]){
+    const reference=[1,2,3].includes(s);
+    for(const sell of reference?[false]:[false,true]){
+      const {detail,ds,...x}=sim(m,s,sell);
+      (reference?references:rows).push({...x,s,sell,
+        selected:s===(surplusOnly?6:0)&&sell===morning.enabled});
+    }
+  }
+  const cents=x=>Math.round(x.net*100);
+  rows.sort((a,b)=>cents(b)-cents(a)||Number(b.selected)-Number(a.selected)||Number(a.sell)-Number(b.sell));
+  const best=rows[0],selected=rows.find(x=>x.selected);
+  return {rows,references,best,selected,ties:rows.filter(x=>cents(x)===cents(best)).length};
+}
+
 const card = (name, v, desc, i = 1, unit = '') => '<section class=metric><div class=row>' + t(name) + icon(i, 22) +
   '</div><strong dir=ltr>' + v + ' <small>' + unit + '</small></strong><small>' + desc + '</small></section>',
   grid = (...a) => '<div class=grid>' + a.join('') + '</div>',
@@ -574,7 +674,10 @@ function peakPanel(o,monthName){
     Number.isFinite(key<data.today?data.pv[key]:data.forecast[key])?'Кривая из суточной энергии|Curve from daily energy|עקומה לפי אנרגיה יומית':'Климатическая модель|Climate model|מודל אקלים';
   return panel(t('Пики за день|Daily peaks|שיאים יומיים')+' · '+(D+1)+' '+monthName,
     '<div class="day-picker">'+sel(arr(days(M),i=>(i+1)+' '+monthName),D,'D=+this.value;render()')+'</div>'+
-    lines(row)+pair(t('Пик в энергобалансе|Balance peak|שיא במאזן')+' · '+t(origin),fmt(peakAt(values,'pv')))+
+    lines(row)+(morning.enabled?
+      pair('Требуется места для избытков|Required storage for surplus|מקום דרוש לעודפים',en(o.ds[D].requiredRoom))+
+      pair('Продано утром из батареи|Morning battery export|יצוא בוקר מהסוללה',en(o.ds[D].morningExport))+
+      pair('Заряд к началу выработки|SOC at start of PV production|מצב טעינה בתחילת הייצור',solar(M,D).some(x=>x.pv>=.1)?pct(1-(usableFor(true)-o.ds[D].atDawn)/c.capacity):'—'):'')+pair(t('Пик в энергобалансе|Balance peak|שיא במאזן')+' · '+t(origin),fmt(peakAt(values,'pv')))+
     [15,20,25].map(k=>pair(t('В модели выше|Modeled time above|זמן במודל מעל')+' '+k+' kW',N(values.filter(x=>x.pv>k).length/4,2)+' '+t('ч|h|ש׳'))).join('')+
     pair('Батарея приняла сверх лимита экспорта в модели|Modeled surplus captured|עודפים שנאגרו במודל',en(o.ds[D].rescued))+
     note('Время местное, указано начало 15-минутного интервала. Замеры могут быть неполными. Солнечный пик служит ориентиром. Длительность и заряд рассчитаны по кривой энергобаланса.|Local time marks the start of a 15-minute average. Readings may be incomplete. Sunny peaks are references. Duration and charging use the balance curve.|השעה המקומית מציינת תחילת רבע שעה. ייתכנו מדידות חסרות. שיא השמש להשוואה בלבד. משך וטעינה לפי עקומת המאזן.'))+
@@ -667,6 +770,80 @@ function calculateBill(){
   return true;
 }
 
+const morningTitle='Утренняя продажа из батареи|Morning battery export|מכירת חשמל מהסוללה בבוקר';
+function morningControls(){
+  const toggle=btn(t(morningTitle)+' · '+t(morning.enabled?'Вкл.|On|פעיל':'Выкл.|Off|כבוי'),
+    'configureMorning({enabled:!morning.enabled});render()',morning.enabled);
+  return toggle;
+}
+function morningComparison(o,monthName){
+  const base=sim(M,surplusOnly?6:0,false);
+  const min=pct(1-usableFor(true)/c.capacity);
+  return panel(t(morningTitle)+' · '+monthName,
+    note(t('Перед началом выработки модель освобождает место для ожидаемых избытков сверх лимита экспорта. Минимальный заряд|Before PV starts, the model makes room for expected surplus above the export limit. Minimum SOC|לפני הייצור המודל מפנה מקום לעודפים מעל מגבלת היצוא. טעינה מזערית')+' '+min+' · '+t('Максимум свободного места|Maximum headroom|מקום פנוי מרבי')+' '+en(usableFor(true)))+
+    pair('Дней, когда нужен весь доступный объём|Days needing all available capacity|ימים שדורשים את מלוא הקיבולת',N(o.fullRoomRequested))+
+    pair('Дней, когда не удалось освободить достаточно места|Days with insufficient room at sunrise|ימים ללא מספיק מקום בזריחה',N(o.ds.filter(d=>d.roomShortfall>.001).length))+
+
+    pair('Дней с продажей из батареи|Days with battery export|ימי מכירה מהסוללה',N(o.ds.filter(d=>d.morningExport>1e-8).length))+
+    pair('Утром отдано из батареи в сеть|Battery energy exported in the morning|יצוא בוקר מהסוללה',en(o.morningExport))+
+    pair('Изменение потерь из-за ограничений|Change in curtailed energy|שינוי באנרגיה שנקטמה',en(o.loss-base.loss))+
+    pair('Изменение выплаты с Urban|Change in export revenue including Urban|שינוי בזיכוי כולל התוספת',cash(o.sale-base.sale))+
+    pair('Экономия на штрафе|Penalty savings|חיסכון בקנס',cash(base.fine-o.fine))+
+    pair('Изменение расходов на покупки|Change in import costs|שינוי בעלויות רכישה',cash(o.buy-base.buy))+
+    pair('Изменение стоимости износа|Change in wear cost|שינוי בעלות הבלאי',cash((o.out-base.out)*c.wear))+
+    pair('Дополнительная выгода за месяц|Additional monthly benefit|תועלת חודשית נוספת',cash(o.net-base.net))+
+    note('Сравнение с тем же способом зарядки без утренней продажи. Минус в последней строке означает убыток. Месяц начинается с минимального заряда, остаток в конце не оценивается.|Compared with identical charging without morning export. A negative final amount means a loss. The month starts at minimum SOC and ending energy has no assigned value.|השוואה לאותה טעינה ללא מכירה בבוקר. סכום סופי שלילי מציין הפסד. החודש מתחיל בטעינה מזערית וליתרה בסוף אין ערך כספי.'));
+}
+
+const descriptions=[
+  'После дома зарядить батарею, затем продавать остаток.|Charge after home demand, then export what remains.|לאחר צריכת הבית טוענים ואז מוכרים עודפים.',
+  'Только дом и продажа солнечной энергии.|House and direct solar sales only.|צריכת הבית ומכירה ישירה בלבד.',
+  'Все покупки по обычной цене.|All imports at the standard price.|כל הרכישות במחיר רגיל.',
+  'Модель без сетевого лимита, с пределом инвертора.|Only the inverter limit applies.|רק מגבלת הממיר חלה.',
+  'Сначала зарядить батарею. В дешёвые часы беречь заряд, если это выгодно с учётом КПД и износа.|Charge first. Preserve energy during cheap hours when justified by losses and wear.|טעינה תחילה ושמירת האנרגיה בשעות הזולות כשזה משתלם לאחר הפסדים ובלאי.',
+  'В дешёвые часы при нехватке солнца покупать энергию для дома и заряда батареи.|When solar falls short during cheap hours, import for the home and battery.|בשעות הנחה ללא מספיק שמש קונים לבית ולטעינה.',
+  'Сначала дом и экспорт до лимита. Заряжать только избытком.|Supply the home and export up to the cap before charging.|הבית והיצוא עד התקרה קודמים לטעינה מעודפים.',
+  'Заряжать только избытком. В дешёвые часы беречь заряд, если это выгодно.|Charge only from surplus and preserve charge in cheap hours when worthwhile.|טעינה מעודפים בלבד ושמירת טעינה בשעות הזולות כשמשתלם.',
+  'После дома направлять в сеть до половины лимита, затем заряжать и продавать остаток.|Export up to half the limit after household demand, then charge and export the rest.|אחרי הבית מייצאים עד חצי מהתקרה, טוענים ומוכרים את השאר.',
+  'После дома направлять в сеть до 75% лимита, затем заряжать и продавать остаток.|Export up to 75% of the limit after household demand, then charge and export the rest.|אחרי הבית מייצאים עד 75% מהתקרה, טוענים ומוכרים את השאר.'
+];
+function recommendation(m,monthName){
+  const {rows,references,best:b,selected:a,ties}=rankModes(m);
+  const mode=x=>t(strategies[x.s])+' · '+t(x.sell?'с утренней продажей|morning export on|עם מכירה בבוקר':'без утренней продажи|morning export off|ללא מכירה בבוקר');
+  const signed=x=>Math.abs(x)<.005?cash(0):(x>0?'+':'−')+cash(Math.abs(x));
+  const delta=x=>(Math.round(x.net*100)-Math.round(a.net*100))/100;
+  const heading=t('Лучший результат в модели|Best modeled result|התוצאה הטובה במודל')+' · '+monthName+' '+Y;
+  const breakdown=[
+    ['Разница в выручке с Urban|Change in sales with Urban|שינוי בהכנסה עם תוספת',b.sale-a.sale],
+    ['Экономия на покупке|Import savings|חיסכון ברכישה',a.buy-b.buy],
+    ['Экономия на штрафе|Penalty savings|חיסכון בקנס',a.fine-b.fine],
+    ['Экономия на износе|Wear savings|חיסכון בבלאי',(a.out-b.out)*c.wear]
+  ].sort((x,y)=>Math.abs(y[1])-Math.abs(x[1]));
+  const tableRows=rows.map((x,i)=>[
+    (i===0?'<strong>★ ':'')+mode(x)+(i===0?'</strong>':'')+(x.selected?' ✓':''),
+    cash(x.net),signed(delta(x)),en(x.morningExport),cash(x.sale),cash(x.buy),cash(x.fine),cash(x.out*c.wear)]);
+  const details=(title,html)=>'<details class="compare-box"><summary>'+t(title)+'</summary>'+html+'</details>';
+  const other=rows.find(x=>x.s===b.s&&x.sell!==b.sell);
+  const effect=b.sell?b.net-other.net:other.net-b.net;
+  const advice=Math.abs(effect)<.005?'Утренняя продажа не меняет выгоду|Morning export makes no difference|מכירת בוקר אינה משנה את התועלת':
+    effect>0?'Выгоднее продавать утром|Morning export pays more|עדיף למכור בבוקר':'Выгоднее без утренней продажи|Skipping morning export pays more|עדיף ללא מכירה בבוקר';
+  return '<section class="wide winner"><h2>'+heading+'</h2><h3>★ '+mode(b)+'</h3><p>'+t(descriptions[b.s])+'</p>'+
+    pair('Выгода за месяц после износа|Monthly benefit after wear|תועלת חודשית לאחר בלאי',cash(b.net))+
+    pair('Выбранный вариант|Selected model|מודל נבחר',mode(a))+
+    pair('Выгода выбранного варианта|Selected benefit|תועלת במצב נבחר',cash(a.net))+
+    pair('Можно дополнительно получить|Potential additional benefit|תועלת נוספת אפשרית',signed(delta(b)))+
+    (ties>1?'<p>'+t('Одинаковый результат до агоры у нескольких вариантов|Multiple modes tie to the nearest agora|מספר אפשרויות זהות עד האגורה')+' ('+ties+')</p>':'')+
+    (b.selected?note('Выбранный вариант уже даёт лучший результат.|Your selection already achieves the best result.|הבחירה הנוכחית כבר משיגה את התוצאה הטובה ביותר.'):
+      '<p>'+t('Что даёт разницу. Плюс повышает выгоду, минус уменьшает её.|What changed. Positive values increase benefit and negative values reduce it.|מה השתנה. ערך חיובי מגדיל את התועלת וערך שלילי מקטין אותה.')+'</p>'+breakdown.map(([k,v])=>pair(k,signed(v))).join(''))+
+    pair(advice,cash(Math.abs(effect)))+
+    pair('Утренний экспорт в лучшем варианте|Morning sales in top mode|יצוא בוקר במצב המוביל',en(b.morningExport))+
+    note('Сравниваем 14 вариантов с батареей при одинаковой выработке и нагрузке с шагом 15 минут. Месяц начинается с минимального заряда. Остаток в конце не оценивается. Выгода равна экономии на покупках относительно дома без станции плюс продажи за вычетом штрафа, расходов и износа. Рекомендация не меняет настройки SEM.|14 battery modes share the same 15-minute generation and demand. Initial charge is minimal. Ending energy is not priced. Benefit is avoided imports versus no plant plus sales less penalties, costs and wear. SEM settings stay unchanged.|נבדקות 14 אפשרויות עם סוללה באותו ייצור ועומס ברבעי שעה. הטעינה מתחילה במינימום וליתרה אין ערך כספי. התועלת כוללת חיסכון לעומת בית ללא מערכת והכנסות בניכוי קנס, הוצאות ובלאי. הגדרות SEM אינן משתנות.')+
+    details('Рейтинг всех вариантов · ✓ выбранный|All modes ranked · ✓ selected|דירוג כל האפשרויות · ✓ בחירה',
+      table(['Стратегия|Strategy|אסטרטגיה','Выгода|Benefit|תועלת','Разница|Difference|הפרש','Продано утром|Morning export|יצוא בוקר','Продажа|Sales|מכירה','Покупка|Imports|רכישה',fineT,wearTitle],tableRows)+
+      [0,4,5,6,7,8,9].map(i=>'<p><b>'+t(strategies[i])+'</b> — '+t(descriptions[i])+'</p>').join(''))+
+    details('Для справки · вне рейтинга|Reference only · excluded from ranking|להשוואה בלבד מחוץ לדירוג',references.map(x=>pair(strategies[x.s],cash(x.net))).join(''))+'</section>';
+}
+
 function render() {
   document.documentElement.dir = L === 2 ? 'rtl' : 'ltr';
   document.documentElement.lang = ['ru', 'en', 'he'][L];
@@ -749,7 +926,8 @@ function render() {
       2).padStart(2, '0') + ':' + ['00', '15', '30', '45'][i % 4]), [
       [pvT, o.detail[D].map(v => (v.pv+v.loss) * 4), 0, 1],
       [exT, o.detail[D].map(v => v.exp * 4), 2, 1],
-      ['Заряд батареи в модели|Modeled battery charging|טעינת סוללה במודל', o.detail[D].map(v=>v.charge*4), 3, 1]
+      ['Заряд батареи в модели|Modeled battery charging|טעינת סוללה במודל', o.detail[D].map(v=>v.charge*4), 3, 1],
+      ...(morning.enabled?[[morningTitle,o.detail[D].map(v=>v.morningExport*4),1,1]]:[])
     ], 'kW')) + note(
       'Для каждой группы учитываются мощность, наклон, азимут и нагрев. Отдельные тени в климатической модели не рассчитываются.|Each group uses its capacity, tilt, azimuth and heating. Local shadows are omitted in the climate model.|לכל קבוצה מחושבים הספק, שיפוע, אזימוט וחימום. המודל האקלימי אינו כולל הצללה מקומית.'
       );
@@ -867,23 +1045,16 @@ function render() {
     }
   }
   if (P === 7) {
-    let opts = strategies.map((s, i) => ({
-      ...sim(M, i),
-      s
-    })).sort((a, b) => b.net - a.net);
-    body += panel('Модели за месяц · 15 минут|Monthly simulations · 15 min|תרחישים חודשיים · 15 דקות', table(['Стратегия|Strategy|אסטרטגיה', impT, exT, t(
-      fineT) + ' ₪', resT, wearTitle+' ₪', 'После износа, ₪|After wear, ₪|לאחר בלאי, ₪'], opts.map((x, i) => [i ? t(x.s) :
-      '<b class=good>' + t(x.s) + '</b>', N(x.imp), N(x.exp), N(x.fine, 2), N(x.gain, 2), N(x.out * c.wear, 2), N(x
-        .net, 2)
-    ])) + note(
-      'Сравнение по выгоде после износа. Каждый месяц начинается с SOC min. Остаток энергии в конце не оценён. Варианты без скидки и без сетевого лимита приведены для справки и не участвуют в выборе.|Ranked by benefit after wear. Each month starts at SOC min. Ending storage has no cash value here. No discount and unlimited export are for reference only and excluded from selection.|דירוג לפי תועלת לאחר בלאי. כל חודש מתחיל בטעינה המזערית. יתרת הסוללה בסוף החודש אינה מתומחרת. יצוא ללא הגבלה הוא תרחיש תאורטי.'
-      )) + panel('Арбитраж за 1 кВт·ч|Arbitrage per kWh|ארביטראז׳ לקוט״ש', pair(
+    const history=compareMonth(M).measured?'<details class="compare-box"><summary>'+t('Отдельное сравнение по почасовым счётчикам|Separate hourly meter comparison|השוואה נפרדת לפי מונים שעתיים')+'</summary>'+body+'</details>':'';
+    body=recommendation(M,mn[M])+(morning.enabled?morningComparison(o,mn[M]):'')+history+
+      '<details class="compare-box"><summary>'+t('Выгодна ли перепродажа ночной энергии?|Is overnight resale profitable?|האם מכירת אנרגיה שנקנתה בלילה משתלמת?')+'</summary>'+
+      panel('Арбитраж за 1 кВт·ч|Arbitrage per kWh|ארביטראז׳ לקוט״ש', pair(
       'Ночная покупка с КПД и износом|Night cost with losses and wear|עלות לילה עם הפסדים ובלאי', N(c.night * 100 / c
         .eff + c.wear, 4) + ' ₪') + pair('При недоборе|With shortfall|במקרה של חוסר', N(c.price + c.bonus + c.fine - c
       .night * 100 / c.eff - c.wear, 4) + ' ₪') + pair('Сверх нормы|Above target|מעל היעד', N(c.price - c.night * 100 / c
       .eff - c.wear, 4) + ' ₪') + note(
-      'Продажа из батареи рассчитана отдельно. В таблице батарея питает дом, экспорт идёт от солнца.|Battery resale is evaluated separately. In the table the battery supplies the home and exports are solar only.|מכירה מהסוללה מחושבת בנפרד. בטבלה הסוללה מזינה את הבית והיצוא מהשמש בלבד.'
-      )) + btn(names[8], 'go(8)')
+      'Это отдельный расчёт перепродажи ночной энергии за один кВт·ч.|Separate estimate for reselling one kWh bought overnight.|חישוב נפרד למכירת קוט״ש שנקנה בלילה.'
+      ))+'</details>'+btn(names[8], 'go(8)')
   }
   if (P === 8) body = panel(t(names[P]) + ' · ' + mn[M], pair('Покупка со скидкой|Discounted import|רכישה בהנחה', cash(c
     .night)) + pair('Обычная покупка|Standard import|רכישה רגילה', cash(c.day)) + pair('Экспорт|Export|יצוא', cash(c
@@ -898,13 +1069,14 @@ function render() {
     head+='<div class="tools wide">'+btn(surplusOnly?
       'Сначала заряжать батарею|Charge battery first|טעינת סוללה תחילה':
       'Заряжать батарею только избытком|Charge battery only from surplus|טעינת הסוללה מעודפים בלבד',
-      'selectSurplus(!surplusOnly);render()',surplusOnly)+
+      'selectSurplus(!surplusOnly);render()',surplusOnly)+morningControls()+
       '<small>'+t(surplusOnly?
         'Сейчас в модели сначала дом, затем экспорт до лимита, остаток в батарею.|Model now supplies home, exports up to the limit, then charges storage.|כעת במודל הבית קודם, אחריו יצוא עד התקרה ואז טעינת הסוללה.':
         'Сейчас в модели сначала дом, затем заряд батареи, остаток в сеть.|Model now supplies home, charges storage, then exports.|כעת במודל הבית קודם, אחריו טעינת הסוללה ואז יצוא.')+' '+
         t('Меняется только расчёт. Счётчики и инвертор остаются без изменений.|Simulation only. Meters and inverter stay unchanged.|הדמיה בלבד ללא שינוי במונים או בממיר.')+'</small></div>';
   }
-  if([1,3,6,7].includes(P)||surplusOnly&&[0,2,5].includes(P)){
+  if(morning.enabled&&[0,1,2,3,5,6].includes(P))body=morningComparison(o,mn[M])+body;
+  if([1,3,6,7].includes(P)||(morning.enabled||surplusOnly)&&[0,2,5].includes(P)){
     body+=peakPanel(o,mn[M]);
     const source=data.climate?'Open-Meteo '+data.climate.first+'–'+data.climate.last:
       t('Архив погоды недоступен. Упрощённая оценка при 25 °C.|Weather archive unavailable. Simplified estimate at 25 °C.|ארכיון מזג האוויר אינו זמין. אומדן לפי 25°C.');

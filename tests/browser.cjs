@@ -270,6 +270,15 @@ const fs=require('node:fs');
      assert.notEqual(await summary.locator('b').first().innerText(),december);
      await frame.locator('header select').first().selectOption('11');
    }
+   if(i===7){
+     assert.match(await frame.locator('.winner').innerText(),/Лучший результат в модели/);
+     await frame.locator('.winner summary').first().click();
+     assert.equal(await frame.locator('.winner table tbody tr').count(),14);
+     assert.match(await frame.locator('.winner table tbody tr').first().innerText(),/★/);
+     await frame.getByRole('button',{name:/Утренняя продажа из батареи · Выкл/}).click();
+     assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
+     await frame.getByRole('button',{name:/Утренняя продажа из батареи · Вкл/}).click();
+   }
    if(i===9){
      await frame.locator('#inv-from').fill('2026-09-30');
      await frame.locator('#inv-to').fill('2026-11-25');
@@ -295,7 +304,12 @@ const fs=require('node:fs');
      await frame.getByRole('button',{name:/Заряжать батарею только избытком/}).click();
      assert.match(await frame.locator('main').innerText(),/затем экспорт до лимита/);
      assert.match(await frame.locator('main').innerText(),/износа батареи за разряд 10/);
+     await frame.getByRole('button',{name:/Утренняя продажа из батареи · Выкл/}).click();
+     assert.match(await frame.locator('main').innerText(),/Дополнительная выгода за месяц/);
+     assert.match(await frame.locator('main').innerText(),/Минимальный заряд 10/);
      await frame.getByRole('button',{name:'Сначала заряжать батарею'}).click();
+     await frame.getByRole('button',{name:/Утренняя продажа из батареи · Вкл/}).click();
+     assert.doesNotMatch(await frame.locator('main').innerText(),/Дополнительная выгода за месяц/);
      assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
    }
    if(i===2){
