@@ -14,7 +14,7 @@
   .note{padding:10px}.scroll{max-width:100%}nav button{flex:none}
   .key{flex-wrap:wrap}.tip{max-width:88vw}.fields{grid-template-columns:minmax(0,1fr)}
 }
-.invoice label{min-width:0;display:grid;gap:6px;align-content:end}.invoice input{min-width:0;width:100%;min-height:44px}#history .tools{margin-top:10px}
+.bill-tabs{display:flex;flex-wrap:wrap;gap:8px}.bill-tabs button{min-height:44px;white-space:normal;flex:1 1 220px}.invoice label{min-width:0;display:grid;gap:6px;align-content:end}.invoice input{min-width:0;width:100%;min-height:44px}#history .tools{margin-top:10px}
 .winner{border:2px solid var(--a)}.winner h3{color:var(--a);font-size:19px;line-height:1.4}
 .winner p{line-height:1.55}.winner tbody tr:first-child{background:var(--t);font-weight:bold}
 .compare-box{padding:10px 0;margin:8px 0;min-width:0}.compare-box summary{cursor:pointer;padding:12px 8px;border-radius:10px;background:var(--t);line-height:1.4}
@@ -75,7 +75,9 @@ const c = {
 };
 
 function rate(h, w, r) {
-  return r['week' + w] && (r.start > r.end ? h >= r.start || h < r.end : h >= r.start && h < r.end)
+  const overnight = r.start > r.end;
+  const startDay = overnight && h < r.end ? (w + 6) % 7 : w;
+  return !!r['week' + startDay] && (overnight ? h >= r.start || h < r.end : h >= r.start && h < r.end);
 }
 let cache = {};
 
@@ -164,7 +166,7 @@ function invoicePeriod(from,to,years){
     const r=source.rates[m],v=source.grid[key]||{};
     let row=rows.at(-1);
     if(!row||row.month!==key.slice(0,7)){
-      row={month:key.slice(0,7),from:key,days:0,exp:0,imp:0,buy:0,missing:0,price:r.price,bonus:r.bonus};
+      row={month:key.slice(0,7),from:key,days:0,exp:0,imp:0,cheap:0,standard:0,discountCost:0,standardCost:0,buy:0,missing:0,price:r.price,bonus:r.bonus};
       rows.push(row);
     }
     row.to=key;
@@ -174,8 +176,12 @@ function invoicePeriod(from,to,years){
     else row.missing++;
     if(Number.isFinite(v.grid_import)&&Number.isFinite(v.cheap)&&row.buy!==null){
       row.imp+=v.grid_import;
-      row.buy+=v.cheap*r.night+(v.grid_import-v.cheap)*r.day;
-    }else row.buy=row.imp=null;
+      row.cheap+=v.cheap;
+      row.standard+=v.grid_import-v.cheap;
+      row.discountCost+=v.cheap*r.night;
+      row.standardCost+=(v.grid_import-v.cheap)*r.day;
+      row.buy=row.discountCost+row.standardCost;
+    }else row.buy=row.imp=row.cheap=row.standard=row.discountCost=row.standardCost=null;
   }
   for(const row of rows){
     if(row.missing)row.exp=row.regular=row.extra=row.basePay=row.urbanPay=row.sale=null;
@@ -188,7 +194,7 @@ function invoicePeriod(from,to,years){
     }
   }
   const result={rows};
-  for(const k of ['days','norm','exp','imp','regular','extra','basePay','urbanPay','sale','buy']){
+  for(const k of ['days','norm','exp','imp','regular','extra','basePay','urbanPay','sale','buy','cheap','standard','discountCost','standardCost']){
     result[k]=rows.every(r=>Number.isFinite(r[k]))?sum(rows,r=>r[k]):null;
   }
   result.payout=result.sale;
@@ -654,7 +660,8 @@ const helpText=[
 'График начинается с суммы вложений со знаком минус. Когда линия достигает нуля, вложения окупились. На вкладке батареи учитывается дополнительная выгода по сравнению с той же станцией без батареи.|The graph starts at the negative initial investment. Reaching zero means the cost has been recovered. Battery benefit compares the same plant with and without storage.|הגרף מתחיל בעלות ההשקעה בסימן שלילי. הגעה לאפס מסמנת החזר השקעה. תועלת הסוללה מחושבת מול אותה מערכת ללא אגירה.',
 'Сравниваются способы распределения энергии между домом, сетью и батареей. «Сохранено от ограничения» показывает, сколько кВт·ч батарея приняла сверх доступного экспорта. Итог учитывает также стоимость износа при разряде.|Compare how electricity is shared between the home, grid and battery. Captured surplus is energy stored beyond available export capacity. The result includes estimated wear from discharge.|השוואת חלוקת החשמל בין הבית, הרשת והסוללה. עודפים שנוצלו הם האנרגיה שנאגרה מעבר למגבלת היצוא. התוצאה כוללת עלות בלאי בפריקה.',
 'Здесь показаны параметры выбранного месяца. Тарифы указаны за один кВт·ч. Мощность заряда и разряда измеряется в кВт, а запас энергии в батарее — в кВт·ч. Изменения вносятся через настройки интеграции.|These settings apply to the selected month. Prices are per kWh. Charging and discharge power are in kW, stored energy in kWh. Edit values in integration options.|כאן מוצגים ערכי החודש שנבחר. המחירים לקוט״ש. הספקי טעינה ופריקה בקילוואט ואנרגיה אגורה בקוט״ש. לעדכון פתחו את הגדרות האינטגרציה.',
-'Сравните выплату за экспорт за точные даты счёта. Urban ограничен долей норматива за выбранные дни каждого месяца. Покупки показаны отдельно. Штраф автоматически не вычитается.|Match the exact bill dates. Urban is capped at the prorated target for each month. Imports are separate. No automatic penalty.|בחרו את תאריכי החשבון. התוספת מוגבלת ליעד היחסי בכל חודש. רכישות מוצגות בנפרד. אין הפחתת קנס אוטומטית.',
+'Выберите компанию и даты её счёта. Для продажи Urban ограничен долей норматива за выбранные дни каждого месяца. Для покупки учитывается только импорт из сети.|Choose the company and its billing dates. Urban is capped by the prorated monthly target for exports. Supplier comparisons use grid imports only.|בחרו חברה ותאריכי חשבון. תוספת Urban מוגבלת ליעד היחסי בכל חודש. חשבון הספק כולל רק רכישה מהרשת.',
+
 ];
 const wearTitle='Стоимость износа батареи|Battery wear cost|עלות בלאי הסוללה';
 function wearInfo(){
@@ -694,7 +701,21 @@ const endDate=Y<+data.today.slice(0,4)?Y+'-12-31':yesterday;
 let invoice={from:[launch,endDate.slice(0,8)+'01'].sort().at(-1),to:endDate,paid:'',meter:''};
 let pendingDelete=-1,port,waitingYear,savedBills=[],saveNotice='';
 const numericBill=x=>typeof x==='string'&&(x===''||/^-?\d{1,12}([.,]\d{1,6})?$/.test(x));
-const validBill=b=>b&&validDate(b.from)&&validDate(b.to)&&['paid','meter'].every(k=>numericBill(b[k]));
+const supplierKeys=['imported','discounted','charge','fixed'];
+const isSupplier=b=>b.kind==='supplier';
+const billKeys=b=>isSupplier(b)?supplierKeys:['paid','meter'];
+const validBill=b=>b&&validDate(b.from)&&validDate(b.to)&&billKeys(b).every(k=>numericBill(b[k]));
+let otherInvoice;
+function switchBill(supplier){
+  if(isSupplier(invoice)===supplier)return;
+  const next=otherInvoice||{from:invoice.from,to:invoice.to,...(supplier?
+    {kind:'supplier',imported:'',discounted:'',charge:'',fixed:''}:{paid:'',meter:''})};
+  otherInvoice=invoice;
+  invoice=next;
+  pendingDelete=-1;
+  saveNotice='';
+  render();
+}
 window.addEventListener('message',event=>{
   if(event.source!==parent||event.data!=='syf-bills'||!event.ports[0]||port)return;
   port=event.ports[0];
@@ -711,10 +732,10 @@ window.addEventListener('message',event=>{
   port.postMessage({read:true});
 });
 function historyView(){
-  return (saveNotice?note(saveNotice):'')+savedBills.map((b,i)=>'<div class="tools">'+
+  return (saveNotice?note(saveNotice):'')+savedBills.map((b,i)=>isSupplier(b)!==isSupplier(invoice)?'':'<div class="tools">'+
     btn(b.from+' — '+b.to,'openBill('+i+')')+btn(pendingDelete===i?'Подтвердить удаление|Confirm deletion|אישור מחיקה':'Удалить|Delete|מחיקה','removeBill('+i+')')+'</div>').join('');
 }
-function openBill(i){invoice={...savedBills[i]};saveNotice='';render();}
+function openBill(i){pendingDelete=-1;invoice={...savedBills[i]};saveNotice='';render();}
 function removeBill(i){
   if(pendingDelete!==i){pendingDelete=i;$('#history').innerHTML=historyView();return;}
   pendingDelete=-1;
@@ -723,26 +744,75 @@ function removeBill(i){
 function saveBill(){
   if(!calculateBill()||!port)return;
   pendingDelete=-1;
-  port.postMessage({save:[invoice,...savedBills.filter(b=>b.from!==invoice.from||b.to!==invoice.to)]});
+  port.postMessage({save:[invoice,...savedBills.filter(b=>isSupplier(b)!==isSupplier(invoice)||b.from!==invoice.from||b.to!==invoice.to)]});
 }
 function invoiceView(){
   const field=(k,label,date=false)=>'<label>'+t(label)+'<input id="inv-'+k+'" onchange="calculateBill()" type="'+(date?'date':'text')+'" '+
     (date?'min="'+launch+'" max="'+yesterday+'"':'inputmode="decimal"')+' value="'+((date?validDate(invoice[k]):numericBill(invoice[k]))?invoice[k]:'')+'"></label>';
-  return panel('Период по счёту|Billing period|תקופת החשבון','<div class="fields invoice">'+
+  const supplier=isSupplier(invoice);
+  return '<div class="tools bill-tabs">'+
+    btn('Хеврат Хашмаль · Продажа|Israel Electric Corporation · Exports|חברת החשמל · מכירה','switchBill(false)',!supplier)+
+    btn('Поставщик электричества · Покупка|Electricity supplier · Imports|ספק החשמל · רכישה','switchBill(true)',supplier)+'</div>'+
+    panel('Период по счёту|Billing period|תקופת החשבון','<div class="fields invoice">'+
     field('from','С даты включительно|From, inclusive|מתאריך כולל',true)+field('to','По дату включительно|Through, inclusive|עד תאריך כולל',true)+
+    (supplier?
+    field('imported','Всего куплено по счёту, кВт·ч|Total billed imports, kWh|סך הרכישה בחשבון, קוט״ש')+
+    field('discounted','Из них со скидкой, кВт·ч|Of which discounted, kWh|מתוכם בהנחה, קוט״ש')+
+    field('charge','За энергию после скидки без сборов, ₪|Energy after discount, excluding fees, ₪|עלות אנרגיה אחרי הנחה ללא חיובים קבועים, ₪')+
+    field('fixed','Постоянные платежи за весь период, ₪|Fixed charges for the entire period, ₪|חיובים קבועים לכל התקופה, ₪'):
     field('meter','Экспорт по счёту, кВт·ч|Billed export, kWh|יצוא בחשבון, קוט״ש')+
-    field('paid','Фактическая выплата, ₪|Actual payout, ₪|זיכוי בפועל, ₪')+
-    '</div><p>'+t('Показания из счёта и выплату укажите положительными числами или оставьте пустыми.|Enter positive bill figures or leave blank.|הזינו ערכים חיוביים מהחשבון או השאירו ריק.')+'</p><div class="tools">'+
+    field('paid','Фактическая выплата, ₪|Actual payout, ₪|זיכוי בפועל, ₪'))+
+    '</div><p>'+t(supplier?
+    'Можно оставить суммы пустыми. Укажите стоимость энергии и сборы отдельно с одинаковым учётом НДС. Для счёта без сборов введите 0.|Amounts are optional. Enter energy and fees separately on the same VAT basis. Enter 0 for no fees.|הסכומים אינם חובה. הזינו את עלות האנרגיה והחיובים בנפרד באותו בסיס מע״מ. אם אין חיובים קבועים הזינו 0.':
+    'Показания из счёта и выплату укажите положительными числами или оставьте пустыми.|Enter positive bill figures or leave blank.|הזינו ערכים חיוביים מהחשבון או השאירו ריק.')+'</p><div class="tools">'+
     btn('Рассчитать|Calculate|חישוב','calculateBill()',true)+btn('Сохранить сверку|Save comparison|שמירת השוואה','saveBill()')+'</div>')+
     '<div id="results" aria-live="polite"></div>'+panel('Сохранено в этом браузере|Saved in this browser|נשמר בדפדפן זה',
     '<p>'+t('Сохраняются даты и введённые суммы. При открытии данные счётчиков пересчитываются.|Dates and entries are stored. Reopening recalculates meter data.|התאריכים והערכים נשמרים. בפתיחה נתוני המונים מחושבים מחדש.')+'</p><div id="history">'+historyView()+'</div>');
 }
+function supplierView(r,energy,num){
+  const total=invoice.imported!==''?num('imported'):null;
+  const cheap=invoice.discounted!==''?num('discounted'):null;
+  const standard=total===null||cheap===null?null:total-cheap;
+  const charge=invoice.charge!==''?num('charge'):null;
+  const fixed=invoice.fixed!==''?num('fixed'):null;
+  const gap=(a,b)=>a===null||b===null?null:Math.round((a-b)*1e6)/1e6;
+  const withFees=v=>v===null||fixed===null?null:v+fixed;
+  const difference=gap(r.buy,charge);
+  const row=(label,a,b,format)=>[t(label),format(a),format(b),format(gap(a,b))];
+  const fees='Постоянные платежи|Fixed charges|חיובים קבועים';
+  return panel(invoice.from+' — '+invoice.to+' · '+r.days+' '+t('дн.|days|ימים'),
+    pair('Энергия по расчёту|Calculated energy cost|עלות אנרגיה מחושבת',money(r.buy))+
+    pair('Энергия по счёту|Billed energy cost|עלות אנרגיה בחשבון',money(charge))+
+    pair('Расчёт минус счёт|Calculated minus billed|חישוב פחות חשבון',money(difference))+
+    (r.buy===null?note('Есть пропуски импорта. Прогноз не используется.|Import readings are incomplete. No forecasts used.|חסרות קריאות יבוא. אין השלמה מתחזית.'):
+     note('Плюс означает, что расчёт выше счёта, минус — ниже. Скидка при переходе через полночь зависит от дня начала интервала.|Positive means the estimate exceeds the bill. Negative means it is lower. Overnight discounts follow the start day.|פלוס מציין חישוב גבוה מהחשבון ומינוס מציין חישוב נמוך יותר. הנחה לילית נקבעת לפי יום ההתחלה.'))+
+    table(['Импорт|Imports|יבוא','Система|Calculated|מערכת','Счёт|Billed|חשבון','Разница|Difference|הפרש'],[
+      row('Всего|Total|סך הכל',r.imp,total,energy),
+      row('Со скидкой|Discounted|בהנחה',r.cheap,cheap,energy),
+      row('Без скидки|Standard|ללא הנחה',r.standard,standard,energy)])+
+    pair('Стоимость со скидкой|Discounted cost|עלות בהנחה',money(r.discountCost))+
+    pair('Стоимость без скидки|Standard cost|עלות ללא הנחה',money(r.standardCost))+
+    pair(fees,money(fixed))+
+    pair('Расчёт со сборами|Calculated total with fees|חישוב כולל חיובים',money(withFees(r.buy)))+
+    pair('К оплате по счёту со сборами|Bill total with fees|לתשלום כולל חיובים',money(withFees(charge)))+
+    note('Сборы из счёта прибавляются один раз к обеим суммам. Они не влияют на прогноз или окупаемость. Прочерк означает, что данных недостаточно.|Fees are added once to both totals. They do not change forecasts or payback. A dash indicates missing data.|החיובים מתווספים פעם אחת לשני הסכומים ואינם משפיעים על התחזית או על החזר ההשקעה. מקף מציין מידע חסר.'))+
+    panel('Расчёт по месяцам|Monthly calculation|חישוב לפי חודשים',
+      table(['Период|Period|תקופה','Со скидкой|Discounted|בהנחה','₪ / '+u(),'Без скидки|Standard|ללא הנחה','₪ / '+u(),'Энергия, ₪|Energy, ₪|אנרגיה, ₪'],
+        r.rows.map(v=>{
+          const rates=years[+v.month.slice(0,4)].rates[+v.month.slice(5)-1];
+          return [v.from+' – '+v.to,energy(v.cheap),N(rates.night,6),energy(v.standard),N(rates.day,6),money(v.buy)];
+        })));
+}
+
 function calculateBill(){
   const out=$('#results');
-  for(const k of ['from','to','paid','meter'])invoice[k]=$('#inv-'+k).value.trim().replace(/^\+/,'');
+  for(const k of ['from','to',...billKeys(invoice)])invoice[k]=$('#inv-'+k).value.trim().replace(/^\+/,'');
   const num=k=>Number(invoice[k].replace(',','.'));
-  if(!validBill(invoice)||num('meter')<0||num('paid')<0){
+  if(!validBill(invoice)||billKeys(invoice).some(k=>num(k)<0)){
     out.innerHTML=note('Проверьте даты и числовые значения.|Check dates and amounts.|בדקו תאריכים וסכומים.');return false;
+  }
+  if(isSupplier(invoice)&&invoice.imported&&num('discounted')>num('imported')){
+    out.innerHTML=note('Объём со скидкой не может превышать общую покупку.|Discounted imports cannot exceed total imports.|הכמות בהנחה לא יכולה לעלות על סך הרכישה.');return false;
   }
   const r=invoicePeriod(invoice.from,invoice.to,years);
   if(!r){out.innerHTML=note('Выберите завершённые дни после запуска в правильном порядке.|Choose completed days from commissioning in order.|בחרו ימים שהסתיימו החל מההפעלה לפי הסדר.');return false;}
@@ -752,6 +822,10 @@ function calculateBill(){
     return false;
   }
   const energy=v=>v===null?'—':N(v,3)+' '+u();
+  if(isSupplier(invoice)){
+    out.innerHTML=supplierView(r,energy,num);
+    return true;
+  }
   out.innerHTML=panel(invoice.from+' — '+invoice.to+' · '+r.days+' '+t('дн.|days|ימים'),
     pair('Экспорт по счётчику|Metered export|יצוא לפי מונה',energy(r.exp))+
     (invoice.meter?pair('Экспорт минус счёт|Meter minus bill|מונה פחות חשבון',energy(r.exp===null?null:r.exp-num('meter'))):'')+
@@ -1056,14 +1130,25 @@ function render() {
       'Это отдельный расчёт перепродажи ночной энергии за один кВт·ч.|Separate estimate for reselling one kWh bought overnight.|חישוב נפרד למכירת קוט״ש שנקנה בלילה.'
       ))+'</details>'+btn(names[8], 'go(8)')
   }
-  if (P === 8) body = panel(t(names[P]) + ' · ' + mn[M], pair('Покупка со скидкой|Discounted import|רכישה בהנחה', cash(c
-    .night)) + pair('Обычная покупка|Standard import|רכישה רגילה', cash(c.day)) + pair('Экспорт|Export|יצוא', cash(c
+  if (P === 8) {
+    const weekdays=arr(7,i=>new Date(2023,0,1+i).toLocaleDateString(['ru','en','he'][L],{weekday:'short'}))
+      .filter((_,i)=>c['week'+i]);
+    const hour=h=>String(h).padStart(2,'0')+':00';
+    const schedule=c.start===c.end||!weekdays.length?t('Выключена|Disabled|כבויה'):
+      weekdays.join(', ')+' · '+hour(c.start)+'–'+hour(c.end)+
+      (c.start>c.end?t(' следующего дня| next day| למחרת'):'');
+    body = panel(t(names[P]) + ' · ' + mn[M],
+      pair('Дни начала и часы скидки|Discount start days and hours|ימי תחילת ההנחה והשעות',schedule)+
+      pair('Покупка со скидкой|Discounted import|רכישה בהנחה',N(c.night,6)+' ₪ / '+u())+
+      pair('Обычная покупка|Standard import|רכישה רגילה',N(c.day,6)+' ₪ / '+u())+
+      pair('Экспорт|Export|יצוא', cash(c
     .price)) + pair('Доплата Urban в пределах нормы|Urban bonus within target|תוספת Urban עד היעד', cash(c.bonus)+' / '+u())+pair(wearTitle, N(c.wear,4)+' ₪ / '+u()) + pair(fineT, cash(c.fine)) + pair(quota, en(o.norm)) + pair(
     'КПД полного цикла батареи|Battery round-trip efficiency|נצילות מחזור סוללה מלא', c.eff + '%') + pair('Доступно для заряда|Available to charge|זמין לטעינה',N(c.charge_kw,2)+' kW') +
     pair('Мощность разряда|Discharge power|הספק פריקה',N(c.limit,2)+' kW') +
     pair('Инвестиции|Investment|השקעה', cash(c.cost)) + note(
     'Для изменения нажмите шестерёнку в верхней части панели, затем выберите «Настроить» в интеграции Solar Yield Forecast.|To edit, use the gear at the top of the panel and choose Configure for Solar Yield Forecast.|לעריכה לחצו על גלגל השיניים בראש הלוח ובחרו הגדרה באינטגרציה.'
     ));
+  }
   head+='<p>'+t(helpText[P])+'</p>';
   if([0,1,2,3,5,6,7].includes(P)){
     head+='<div class="tools wide">'+btn(surplusOnly?

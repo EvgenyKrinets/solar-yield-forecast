@@ -68,9 +68,13 @@ def rates_at(options, day):
 def off_peak(local, rates):
     start, end = rates["start"], rates["end"]
     hour = local.hour
-    return rates[f"week{(local.weekday()+1)%7}"] and (
-        start <= hour < end if start <= end else hour >= start or hour < end
-    )
+    # ISO weekday modulo 7 is Sunday=0. Keep each kWh on its actual
+    # billing date, but select overnight eligibility by the starting day.
+    weekday = local.isoweekday() % 7
+    if start > end and hour < end:
+        weekday = (weekday - 1) % 7
+    inside = start <= hour < end if start <= end else hour >= start or hour < end
+    return inside and rates[f"week{weekday}"]
 
 
 def hourly_changes(rows):

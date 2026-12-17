@@ -213,7 +213,7 @@ function balanceModel(){
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
    options:{load:38,capacity:40,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,planMorning,configureMorning,scheduledStep,rankModes})',{fixture},{timeout:2000});
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,planMorning,configureMorning,scheduledStep,rankModes})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -432,4 +432,29 @@ test('night charging cannot refill reserved space or run alongside morning expor
    assert.ok(soc<1e-8);
    assert.equal(sold>0,initial>0);
  }
+});
+test('model honors night start weekday through the last discounted quarter',()=>{
+ const {rate,data}=balanceModel(), r=data.rates[0];
+ for(let w=0;w<7;w++)for(let i=0;i<96;i++){
+   const expected=(i>=92 && w<=4)||(i<28 && w>=1 && w<=5);
+   assert.equal(rate(i/4,w,r),expected);
+ }
+ assert.equal(rate(6,0,{...r,week6:true}),true);
+ assert.equal(rate(8,0,{...r,start:8,end:16}),true);
+ assert.equal(rate(8,0,{...r,start:8,end:8}),false);
+});
+test('supplier totals use historical prices even without export, fail closed on missing imports',()=>{
+ const {invoicePeriod,data}=balanceModel();
+ data.grid['2026-10-31']={grid_import:10,cheap:2};
+ data.grid['2026-11-01']={grid_import:20,cheap:14};
+ data.rates[10]={...data.rates[10],night:.50816,day:.6352};
+ const run=()=>invoicePeriod('2026-10-31','2026-11-01',{2026:data});
+ const b=run();
+ assert.equal(b.exp,null);
+ assert.equal(b.imp,30);
+ assert.equal(b.cheap,16);
+ assert.equal(b.standard,14);
+ assert.equal(b.buy.toFixed(5),(2*.53+8*.64+14*.50816+6*.6352).toFixed(5));
+ data.grid['2026-10-31'].cheap=null;
+ for(const k of ['buy','cheap','standard','standardCost','discountCost','imp'])assert.equal(run()[k],null);
 });

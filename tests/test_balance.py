@@ -50,7 +50,7 @@ def test_separate_counters_and_dst():
         item = aggregate(rows, opts, TZ, first, stop)[first.date().isoformat()]
         assert item["grid_export"] == hours and item["grid_import"] == hours * 2
         if month == 12:
-            assert item["cheap"] == 16
+            assert item["cheap"] == 2  # Sunday 23:00 only
         del rows["b"][2]
         item = aggregate(rows, opts, TZ, first, stop)[first.date().isoformat()]
         assert item["cheap"] is None and item["grid_export"] == hours
@@ -197,3 +197,32 @@ def test_short_sample_is_not_a_peak_or_a_seasonal_correction():
     site = SimpleNamespace(seasonal_days={"2026-12-01": {"energy": .835, "power": .7}})
     month = seasonal_report(site, 2026, now)["seasons"][11]
     assert month["energy"] == month["power"] == 1
+
+
+def test_discount_start_weekday_and_boundaries():
+    from solar_yield_forecast.balance import off_peak
+
+    def at(day, hour, **overrides):
+        return off_peak(datetime(2026, 11, day, hour, tzinfo=TZ), {**RATES, **overrides})
+
+    assert not at(1, 0) and not at(1, 6)
+    assert at(1, 23) and at(2, 0) and not at(2, 7)
+    assert at(5, 23) and at(6, 6) and not at(6, 7) and not at(6, 23)
+    assert at(1, 1, week6=True) and not at(6, 1, week4=False)
+    assert at(1, 9, start=9, end=17) and not at(1, 17, start=9, end=17)
+    assert not at(2, 0, start=0, end=0)
+    assert off_peak(datetime(2027, 1, 1, 6, tzinfo=TZ), RATES)
+
+
+def test_month_import_preserves_total_and_classifies_by_night_start():
+    first = datetime(2026, 11, 1, tzinfo=TZ)
+    total = 0
+    rows = []
+    for i in range(-1, 720):
+        total += {0: 40, 23: 10, 5*24+6: 4, 5*24+7: 1}.get(i, 0)
+        rows.append(dict(start=first.timestamp()+i*3600, sum=total))
+    daily = aggregate({"sensor":rows}, {"grid_import":"sensor"}, TZ, first,
+                      datetime(2026, 12, 1, tzinfo=TZ))
+    assert sum(x["hours"] for x in daily.values()) == 720
+    assert sum(x["grid_import"] for x in daily.values()) == 55
+    assert sum(x["cheap"] for x in daily.values()) == 14

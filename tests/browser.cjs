@@ -4,7 +4,7 @@ const fs=require('node:fs');
 (async()=>{
  const frontend=fs.readFileSync('custom_components/solar_yield_forecast/frontend/solar-comparison-card.js','utf8');
  const panelTag=frontend.match(/const SOLAR_PANEL_TAG='([^']+)'/)[1];
- const browser=await chromium.launch({headless:true,...(process.env.BROWSER_CHANNEL ? {channel:process.env.BROWSER_CHANNEL} : {})});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE,...(process.env.BROWSER_CHANNEL ? {channel:process.env.BROWSER_CHANNEL} : {})});
  const page=await browser.newPage();
  // Fixtures require completed quarters in the current day. Pin the clock so
  // a release crossing local midnight does not erase today's sample series.
@@ -247,7 +247,7 @@ const fs=require('node:fs');
      return {observed:{'2026-12-02':{kw:11.75,time:'12:30'}},year:2026,today:'2026-12-15',hour:15,latitude:31,longitude:35,offset:Array(12).fill(2),
        groups:[[48,30,180,32.16]],options:{commissioned:'2026-09-01',cost:100000,bat:30000,capacity:40,usable:36,eff:90,wear:.06,limit:10,load:38,annual:0,cap:15,inverter:25,fade:1},
        rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week1:true}),
-       grid:{},saved:{},forecast:{},pv:{'2026-12-01':50},targets:Array(12).fill(1141.5)};
+       grid:{'2026-11-01':{grid_import:30,cheap:10}},saved:{},forecast:{},pv:{'2026-12-01':50},targets:Array(12).fill(1141.5)};
    }};
  },balanceHtml);
  const app=page.locator(panelTag);
@@ -290,12 +290,38 @@ const fs=require('node:fs');
      await frame.getByRole('button',{name:'Сохранить сверку'}).click();
      const saved=frame.locator('#history button').first();
      await saved.waitFor({timeout:5000});
+     const supplier=frame.getByRole('button',{name:/Поставщик электричества/});
+     const exporter=frame.getByRole('button',{name:/Хеврат Хашмаль/});
+     await supplier.click();
+     assert.equal(await saved.count(),0);
+     await frame.getByRole('button',{name:'Сохранить сверку'}).click();
+     await saved.waitFor({timeout:5000});
+     await exporter.click();
      await frame.locator('#inv-meter').fill('123');
      await saved.click();
      assert.equal(await frame.locator('#inv-meter').inputValue(),'4000');
      await frame.getByRole('button',{name:'Удалить',exact:true}).click();
      await frame.getByRole('button',{name:'Подтвердить удаление'}).click();
      await saved.waitFor({state:'detached',timeout:5000});
+     await supplier.click();
+     await saved.click();
+     for(const [k,v] of Object.entries({from:'2026-11-01',to:'2026-11-01',imported:'32',discounted:'33',charge:'19,25',fixed:'5,10'}))
+       await frame.locator('#inv-'+k).fill(v);
+     const calc=frame.getByRole('button',{name:'Рассчитать',exact:true});
+     await calc.click();
+     assert.match(await frame.locator('#results').innerText(),/не может превышать/);
+     await frame.locator('#inv-discounted').fill('11');
+     await calc.click();
+     const result=await frame.locator('#results').innerText();
+     for(const n of ['18,1','-1,15','23,2','24,35'])assert.ok(result.includes(n),result);
+     assert.doesNotMatch(result,/Urban|Экспорт|штраф/);
+     await frame.getByRole('button',{name:'Сохранить сверку'}).click();
+     const recent=frame.locator('#history button').filter({hasText:'2026-11-01'});
+     await recent.waitFor({timeout:5000});
+     await frame.locator('#inv-fixed').fill('0');
+     await recent.click();
+     assert.equal(await frame.locator('#inv-fixed').inputValue(),'5,10');
+     await exporter.click();
    }
    if(i===6){
      await frame.getByRole('button',{name:'Батарея',exact:true}).last().click();
@@ -330,6 +356,7 @@ const fs=require('node:fs');
    await frame.locator('header select').last().selectOption(language);
    for(let i=0;i<10;i++){
      await frame.locator('nav button').nth(i).click();
+     if(i===9)await frame.locator('.bill-tabs button').last().click();
      const overflow=await frame.locator('html').evaluate(el=>el.scrollWidth-el.clientWidth);
      assert.ok(overflow<3,'Overflow '+overflow+' on page '+i+' width '+width);
      if(language!=='0')assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity|[А-Яа-яЁё]/);

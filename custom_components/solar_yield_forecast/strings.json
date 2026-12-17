@@ -261,7 +261,7 @@
       },
       "rates": {
         "title": "Prices and discount schedule",
-        "description": "₪/kWh. Effective from day 1 of selected month. Select calendar days including after midnight. Equal hours disable discount.",
+        "description": "Prices in ₪/kWh apply from the first day of the selected month. Select the days when discounts start. Equal hours disable the discount.",
         "data": {
           "effective": "Effective month",
           "night": "Discounted import",
@@ -281,20 +281,20 @@
         },
         "data_description": {
           "effective": "Choose any date in the first month of the new prices and schedule. This replaces the entry for that month until the next rate change.",
-          "night": "Purchase price per kWh during discounted hours. For 53 agorot enter 0.53 ₪.",
-          "day": "Price per kWh outside discounted hours and throughout unselected days.",
+          "night": "Price per kWh after discount. For 20% off 0.63520 enter 0.50816.",
+          "day": "Standard price per kWh outside discount hours. Use the exact bill rate, e.g. 0.63520.",
           "price": "Base payment for every exported kWh, including surplus. Exclude the Urban bonus.",
           "bonus": "Extra payment per exported kWh up to the monthly target. A ₪0.48 base plus ₪0.06 gives ₪0.54 within the target.",
           "fine": "Penalty per missing kWh of export. A 100 kWh shortfall at ₪0.10 costs ₪10.",
           "start": "First discounted hour in site time. Enter 23 to start at 23:00. For overnight periods set the start later than the end.",
           "end": "Standard pricing resumes at this hour. An end of 7 discounts through 06:59. Equal start and end hours disable discounts.",
-          "week0": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
-          "week1": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
-          "week2": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
-          "week3": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
-          "week4": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
-          "week5": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies.",
-          "week6": "Discount applies only during the selected hours of this calendar day. After midnight the next day’s setting applies."
+          "week0": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
+          "week1": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
+          "week2": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
+          "week3": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
+          "week4": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
+          "week5": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
+          "week6": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday."
         }
       },
       "targets": {
