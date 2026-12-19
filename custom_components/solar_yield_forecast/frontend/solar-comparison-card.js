@@ -215,6 +215,16 @@ function solarTranslateDOM(root, language) {
     for(const attr of ['title','aria-label'])if(el.hasAttribute(attr))el.setAttribute(attr,solarTranslate(el.getAttribute(attr),language));
   }
 }
+function solarIcon(name){
+  const paths={
+    back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
+    expand:'M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6',
+    shrink:'M9 3v6H3M21 9h-6V3M3 15h6v6M15 21v-6h6',
+    balance:'M12 3v17M7 21h10M3 6h18M6 6l-4 9h8zM18 6l-4 9h8z',
+    settings:'M3 6h5m4 0h9M3 18h10m4 0h4M8 3h4v6H8zM13 15h4v6h-4z'
+  };
+  return '<svg class="ui-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[name]+'"/></svg>';
+}
 class SolarComparisonCard extends HTMLElement {
   connectedCallback() {
     this._resizeObserver = new ResizeObserver(() => this._render());
@@ -512,12 +522,67 @@ class SolarComparisonCard extends HTMLElement {
       .language-bar{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:12px;margin-bottom:12px}.language-picker{font:inherit;color:inherit;background:var(--card-background-color,white);border:1px solid var(--divider-color,#ddd);border-radius:8px;min-height:36px;padding:4px 8px}
       .accuracy-controls{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}.accuracy-controls>div{display:flex;border-radius:24px;background:var(--secondary-background-color,#f6f6f6);padding:3px}.accuracy-controls button[aria-pressed=true]{background:#fff0df;color:#e87516;font-weight:600}.accuracy-controls button[aria-pressed=false]{opacity:.7}.accuracy-empty{color:var(--secondary-text-color,#777)}
       .chart-help{margin:20px 0;font-size:12px;line-height:1.7;color:var(--secondary-text-color,#777)}summary{cursor:pointer}table{width:100%;text-align:end;border-collapse:collapse}.yield-summary{direction:inherit}svg,input[type=date]{direction:ltr}
+      ha-card{--accent:#006e61;--soft:#e2f5ef;--edge:var(--divider-color,#dae4e9);--hint:var(--secondary-text-color,#506579);border:1px solid var(--edge);border-radius:18px;padding:clamp(12px,2vw,24px);overflow-wrap:anywhere}
+      ha-card *{box-sizing:border-box}
+      ha-card :is(button,select,input,summary,.day){min-width:44px;min-height:44px;max-width:100%}
+      ha-card :is(input,select){font-size:16px}
+      ha-card :focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+      ha-card button,.day{transition:background-color .16s,box-shadow .16s;border-radius:10px;cursor:pointer}
+      ha-card button:hover,.day:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+      ha-card button:disabled{opacity:.45;cursor:default;box-shadow:none}
+      ha-card summary{padding:11px 0}
+      .language-bar,.forecast-head,.accuracy-controls>div{flex-wrap:wrap}
+      .language-bar,.chart-help,.snapshot-info,.small,.tools button,.accuracy-empty,th{font-size:14px;color:var(--hint)}
+      .language-picker,.history-mode,.tools input{border:1px solid var(--edge);background:var(--card-background-color,#fff);color:inherit;padding:6px 10px;border-radius:10px}
+      .periods{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;overflow:visible;margin:0 0 14px}
+      .periods button{padding:6px;white-space:normal;overflow-wrap:anywhere;font-size:14px}
+      .periods button[aria-pressed=true],.forecast-range button[aria-pressed=true],.accuracy-controls button[aria-pressed=true]{background:var(--accent);color:white}
+      .accuracy-controls button[aria-pressed=false]{opacity:1}
+      .date-nav{max-width:410px;margin:8px auto}
+      .date-nav button,.tools button{background:var(--secondary-background-color,#eff4f7);padding:8px;display:grid;place-items:center;color:inherit}
+      .tools{gap:8px;justify-content:center}
+      svg.ui-icon{width:20px;height:20px;color:inherit;display:inline-block;vertical-align:middle}
+      .chart-tooltip svg.ui-icon{width:10px;height:10px}
+      .date-nav:dir(rtl) svg{transform:scaleX(-1)}
+      .yield-kpi{background:var(--secondary-background-color,#f2f6f8);padding:16px 10px;border-radius:14px;border:1px solid var(--edge)}
+      .yield-kpi b{font-size:clamp(28px,4vw,44px)}
+      .yield-kpi.actual-kpi{background:var(--soft);color:var(--accent);border-color:transparent}
+      .yield-kpi.fixed-kpi :is(span,time){color:var(--primary-text-color,#263238)}
+      .legend button{text-align:start;line-height:1.35}
+      .forecast-range,.accuracy-controls>div{gap:8px;border-radius:12px;max-width:100%}
+      .forecast-range button{font-size:14px}
+      .chart-tooltip{white-space:normal}
+      .chart-help{margin:12px 0}
+      .bar{background:var(--accent)}
+      :host([expanded]){padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+      @container(max-width:700px){
+        .periods{grid-template-columns:repeat(3,minmax(0,1fr))}
+        .bars,.bars.month{grid-template-columns:repeat(4,minmax(0,1fr));height:auto;row-gap:16px}
+        .bars .day{height:158px}
+        .forecast-head{align-items:start}
+        .installed-version{flex-basis:100%}
+        table,tbody,tr{display:block}
+        thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+        tbody tr{border:1px solid var(--edge);border-radius:12px;padding:8px;margin:8px 0}
+        tbody :is(th,td){display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 2px;font-size:14px;white-space:normal}
+        tbody :is(th,td)::before{content:attr(data-label);text-align:start;color:var(--hint);flex:1}
+      }
+      @container(max-width:310px){.periods,.bars,.bars.month{grid-template-columns:repeat(2,minmax(0,1fr))}.tools label{display:grid}.date-nav input{min-width:0;flex:1;font-size:16px}}
+      @media(prefers-reduced-motion:reduce){ha-card *{transition:none!important}}
+      .dense-chart{max-height:360px;overflow:auto;display:grid;gap:8px;margin-top:12px;padding:2px}
+      .dense-chart button{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:8px;padding:8px;background:var(--secondary-background-color,#f2f6f8);text-align:start;font-size:13px}
+      .dense-chart .series{display:grid;gap:4px}
+      .dense-chart .series span{display:flex;align-items:center;gap:6px}
+      .dense-chart i{height:6px;border-radius:3px;flex-shrink:1}
+      .dense-chart bdi{font-weight:500}
+      @container(min-width:260px) and (max-width:310px){.periods{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      @media(prefers-color-scheme:dark){.yield-kpi.fixed-kpi b{color:var(--primary-text-color,#263238)}}
       </style><ha-card lang="${this._language()}" dir="${this._language()==='he'?'rtl':'ltr'}"><div class="language-bar"><span class="installed-version" style="margin-inline-end:auto">Версия интеграции: ${esc(todayForecast?.attributes?.integration_version||diagnostics?.integration_version||'—')}</span><label for="solar-language">Язык</label><select id="solar-language" class="language-picker" aria-label="Язык">${[['auto','Авто'],['ru','Русский'],['en','English'],['he','עברית']].map(([k,label])=>'<option value="'+k+'" '+(this._languageChoice()===k?'selected':'')+'>'+label+'</option>').join('')}</select></div><h3 ${this.config.title!=='Солнечные панели'?'data-user-title':''}>${esc(this.config.title)}</h3>
       <div class="periods">${[['day','День'],['week','Неделя'],['month','Месяц'],['year','Год'],['range','Интервал'],['all','Всё время']].map(([key,label])=>`<button data-period="${key}" aria-pressed="${this._period===key}">${label}</button>`).join('')}</div>
-      <div class="date-nav"><button data-step="-1" aria-label="Предыдущий период" ${['all','range'].includes(this._period)?'disabled':''}>❮</button><input aria-label="Выбрать дату" type="date" value="${this._selected}"><button data-step="1" aria-label="Следующий период" ${['all','range'].includes(this._period)?'disabled':''}>❯</button></div>
+      <div class="date-nav"><button data-step="-1" aria-label="Предыдущий период" ${['all','range'].includes(this._period)?'disabled':''}>${solarIcon('back')}</button><input aria-label="Выбрать дату" type="date" value="${this._selected}"><button data-step="1" aria-label="Следующий период" ${['all','range'].includes(this._period)?'disabled':''}>${solarIcon('next')}</button></div>
       ${this._period==='range'?'<div class="tools"><label>С <input class="range-start" type="date" value="'+(this._rangeStart||solarShift(this._selected,-29))+'"></label><label>По <input class="range-end" type="date" value="'+(this._rangeEnd||this._selected)+'"></label></div>':''}
       ${this._period!=='day'?'<div class="tools"><label>Прогноз <select class="history-mode">'+[['best','Зафиксированный'],['day_ahead','Накануне'],['morning','Утром']].map(([k,label])=>'<option value="'+k+'" '+((this._historyMode||'best')===k?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>':''}
-      <div class="tools"><button class="now">Сегодня</button><button class="reset">Сбросить Zoom</button><button class="expand" aria-label="Развернуть график">${this.hasAttribute('expanded')?'Свернуть':'⛶'}</button></div>
+      <div class="tools"><button class="now">Сегодня</button><button class="reset">Сбросить Zoom</button><button class="expand" aria-label="${this.hasAttribute('expanded')?'Свернуть':'Развернуть график'}">${solarIcon(this.hasAttribute('expanded')?'shrink':'expand')}</button></div>
       ${this._period==='day'?this._forecastSummary(esc):''}
       <div class="chart-wrap ${this._view[1]-this._view[0]<24?'zoomed':''}">${this._period==='day'?this._svg():this._energySvg()}<div class="chart-tooltip"></div></div>
       <div class="legend">${['Предыдущий день','PV · факт',this._period==='day'?'Текущий пересчёт':'Прогноз'].map((label,i)=>`<button ${i===0&&this._period!=='day'?'hidden':''} data-toggle="${i}" aria-pressed="${this._visible[i]}" style="--series:${['#3478f6','#ff9e3d','#16a06a'][i]}"><span class="toggle"></span>${label}</button>`).join('')}<button class="original-toggle" aria-pressed="${!this._hideOriginal}" style="--series:#a855f7"><span class="toggle"></span>Фиксированный прогноз</button></div>
@@ -533,6 +598,12 @@ class SolarComparisonCard extends HTMLElement {
       ${this._error?'<p class="small">История: '+esc(this._error)+'</p>':''}
       </ha-card>`;
     solarTranslateDOM(template.content,this._language());
+    for(const table of template.content.querySelectorAll('table')){
+      const labels=[...table.tHead.rows[0].cells].map(cell=>cell.textContent);
+      for(const row of table.tBodies[0].rows){
+        [...row.cells].forEach((cell,i)=>cell.dataset.label=labels[i]);
+      }
+    }
     solarPatch(this._root,template.content);
     for(const [el,x,y] of scroll){el.scrollLeft=x;el.scrollTop=y;}
     this._bindControls();
@@ -555,11 +626,11 @@ class SolarComparisonCard extends HTMLElement {
         const fixed=this._hideOriginal?[]:this._originalSeries.map(([kind,line])=>[kind,near(line)]);
         if(values.every(v=>v===null)&&fixed.every(([,watts])=>watts===null)){tip.style.display='none';if(guide)guide.setAttribute('opacity','0');return;}
         const timeHour=Math.floor(hour),timeMin=Math.floor((hour-timeHour)*4)*15;
-        tip.innerHTML='<b>'+String((timeHour+Math.floor(timeMin/60))%24).padStart(2,'0')+':'+String(timeMin%60).padStart(2,'0')+'</b><div><span aria-hidden="true" style="color:#3478f6">●</span> Предыдущий день: '+(values[0]===null?'—':(values[0]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#e0aa12">●</span> PV (факт): '+(values[1]===null?'—':(values[1]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#16a06a">●</span> Текущий пересчёт: '+(values[2]===null?'—':(values[2]/1000).toFixed(2)+' кВт')+'</div>';
+        tip.innerHTML='<b>'+String((timeHour+Math.floor(timeMin/60))%24).padStart(2,'0')+':'+String(timeMin%60).padStart(2,'0')+'</b><div><span aria-hidden="true" style="color:#3478f6"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> Предыдущий день: '+(values[0]===null?'—':(values[0]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#e0aa12"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> PV (факт): '+(values[1]===null?'—':(values[1]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#16a06a"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> Текущий пересчёт: '+(values[2]===null?'—':(values[2]/1000).toFixed(2)+' кВт')+'</div>';
         if(values[1]!==null) tip.innerHTML+='<div>Энергия за 15 мин: '+(values[1]/4000).toFixed(3)+' кВт·ч</div>';
         for(const [kind,watts] of fixed){
           const style=SOLAR_SNAPSHOTS[kind];
-          if(watts!==null)tip.innerHTML+='<div><span aria-hidden="true" style="color:'+style.color+'">●</span> '+style.label+' · '+(watts/1000).toFixed(2)+' кВт</div>';
+          if(watts!==null)tip.innerHTML+='<div><span aria-hidden="true" style="color:'+style.color+'"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> '+style.label+' · '+(watts/1000).toFixed(2)+' кВт</div>';
         }
         solarTranslateDOM(tip,this._language());
         tip.style.display='block';
@@ -643,16 +714,26 @@ class SolarComparisonCard extends HTMLElement {
     const bw=Math.max(.5,Math.min(22,(W-l-r)/Math.max(1,rows.length)*.25));
     let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Выработка за выбранный период"><text x="${l}" y="16" fill="currentColor" font-size="12">кВт·ч</text>`;
     for(let i=0;i<=4;i++)svg+=`<line x1="${l}" x2="${W-r}" y1="${y(max*i/4)}" y2="${y(max*i/4)}" stroke="currentColor" opacity=".12"/><text x="${l-6}" y="${y(max*i/4)+4}" text-anchor="end" fill="currentColor" font-size="11">${(max*i/4).toFixed(0)}</text>`;
+    // When columns would be too narrow for touch, keep the same buckets and drill-down.
+    const dense=(W-l-r-24)/rows.length<48;
+    if(dense)svg='<div class="unit">кВт·ч</div><div class="dense-chart" role="group" aria-label="Выработка за выбранный период">';
     rows.forEach((d,i)=>{
       const label=`${d.date}: факт ${d.a===null?'нет данных':d.a.toFixed(1)+' кВт·ч'}, исторический прогноз ${d.p===null?'нет данных':d.p.toFixed(1)+' кВт·ч'}, текущий прогноз ${d.f===null?'нет данных':d.f.toFixed(1)+' кВт·ч'}; дней факта: ${d.count}, дней прогноза: ${d.pc}`;
-      svg+=`<g data-date="${d.date}" tabindex="0" role="button" aria-label="${label}"><title>${label}</title><rect x="${x(i)-1.5*bw}" y="${t}" width="${bw*3}" height="${H-b-t}" fill="transparent"/>`;
+      if(dense){
+        const bars=[[this._visible[1],d.a,'#ff9e3d'],[!this._hideOriginal,d.p,'#a855f7'],[this._visible[2],d.f,'#16a06a']]
+          .filter(([visible,value])=>visible&&value!==null)
+          .map(([,value,color])=>`<span><i style="background:${color};width:${Math.max(0,value/max*100)}%"></i><bdi>${value.toFixed(1)}</bdi></span>`).join('');
+        svg+=`<button data-date="${d.date}" aria-label="${label}" title="${label}"><bdi>${monthly?d.date.slice(0,7):d.date}</bdi><span class="series">${bars||'—'}</span></button>`;
+        return;
+      }
+      svg+=`<g data-date="${d.date}" tabindex="0" role="button" aria-label="${label}"><title>${label}</title><rect x="${x(i)-(W-l-r)/rows.length/2}" y="${t}" width="${(W-l-r)/rows.length}" height="${H-b-t}" fill="transparent"/>`;
       if(d.a!==null&&this._visible[1])svg+=`<rect x="${x(i)-1.5*bw}" y="${y(d.a)}" width="${bw}" height="${Math.max(0,H-b-y(d.a))}" rx="2" fill="#ff9e3d"/>`;
       if(d.p!==null&&!this._hideOriginal)svg+=`<rect data-historical="true" x="${x(i)-.5*bw}" y="${y(d.p)}" width="${bw}" height="${Math.max(0,H-b-y(d.p))}" rx="2" fill="#a855f7"/>`;
       if(d.f!==null&&this._visible[2])svg+=`<rect x="${x(i)+.5*bw}" y="${y(d.f)}" width="${bw}" height="${Math.max(0,H-b-y(d.f))}" rx="2" fill="#16a06a"/>`;
       if(i%Math.max(1,Math.ceil(rows.length/(W<540?7:14)))===0)svg+=`<text x="${x(i)}" y="${H-24}" text-anchor="middle" font-size="11" fill="currentColor">${monthly?d.date.slice(2,7):d.date.slice(8)}</text>`;
       svg+='</g>';
     });
-    svg+='</svg>';
+    svg+=dense?'</div>':'</svg>';
     return `<div class="summary">${start} — ${solarShift(end,-1)}</div>${svg}<div class="period-comparison">Сравнение по совпадающим завершённым дням: ${pairedCount}. ${pairedCount?'Прогноз: '+pairedForecast.toFixed(1)+' кВт·ч · Факт: '+pairedActual.toFixed(1)+' кВт·ч · Факт − прогноз: '+(pairedActual-pairedForecast).toFixed(1)+' кВт·ч'+(pairedActual>0?' / '+(100*(pairedActual-pairedForecast)/pairedActual).toFixed(1)+'%':''):'Нет подходящих пар.'}</div><div class="small">Факт за доступные дни: ${rows.some(d=>d.a!==null)?rows.reduce((sum,d)=>sum+(d.a||0),0).toFixed(1)+' кВт·ч':'нет данных'}. Поздних запусков: ${lateCount} (вне сравнения). Пропуски не заменяются нулями. Неполный период не является полным итогом. Нажмите столбец для детализации.</div>`;
   }
   _bindZoom(wrapper){
@@ -766,7 +847,20 @@ class SolarYieldForecastPanel extends HTMLElement {
       header strong{min-width:0;overflow-wrap:anywhere}.actions{flex-shrink:0}
       main section .action,main section select{flex:1 1 auto;min-height:44px;width:auto;padding:8px 10px;justify-content:center;font-size:16px;white-space:normal}
       main section select{max-width:100px}main section iframe{min-width:0;max-width:100%}main{padding:8px}}
-    </style><header><strong></strong><div class="actions"><button class="energy action"><ha-icon icon="mdi:scale-balance"></ha-icon><span></span></button><button class="settings action" type="button"><ha-icon icon="mdi:cog"></ha-icon><span></span></button></div></header><details style="margin:8px 16px;line-height:1.5"><summary style="cursor:pointer"></summary><p></p></details><main></main>`;
+      :host{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow-wrap:anywhere}
+      header strong{line-height:1.3}
+      header{gap:12px;padding-block:16px 4px}
+      header .action,main section .action,main section select,summary{box-sizing:border-box;min-height:44px;height:auto;min-width:44px;border-radius:10px}
+      .action svg{flex:none}
+      details{max-width:1240px;margin:0 auto;padding-inline:12px;color:var(--secondary-text-color,#506579);line-height:1.5}
+      summary{padding:10px 0}
+      main{padding-top:4px}
+      main section{margin-top:0!important}
+      main section select{font:inherit;background:var(--card-background-color,#fff);color:inherit;border:1px solid var(--divider-color,#dae4e9)}
+      main iframe{border-radius:14px}
+      :focus-visible{outline:3px solid var(--primary-color,#007568);outline-offset:2px}
+      @media(max-width:600px){header strong{font-size:17px}main section select{font-size:16px}main section .action{font-size:14px}main section iframe{height:78dvh!important}}
+    </style><header><strong></strong><div class="actions"><button class="energy action">${solarIcon('balance')}<span></span></button><button class="settings action" type="button">${solarIcon('settings')}<span></span></button></div></header><details><summary style="cursor:pointer"></summary><p></p></details><main></main>`;
     this.shadowRoot.querySelector('.settings').addEventListener('click',()=>this._openSettings());
     this.addEventListener('solar-language-changed',()=>this._sync());
   }
@@ -861,6 +955,7 @@ class SolarYieldForecastPanel extends HTMLElement {
     this.shadowRoot.querySelector('header strong').textContent=this._config().title||'Solar Yield Forecast';
     const help=this.shadowRoot.querySelector('details');
     const language=label==='Настройки'?0:label==='הגדרות'?2:1;
+    this.shadowRoot.querySelector('header').dir=language===2?'rtl':'ltr';
     help.dir=language===2?'rtl':'ltr';
     help.querySelector('summary').textContent=['Как читать прогноз','Reading the forecast','איך לקרוא את התחזית'][language];
     help.querySelector('p').textContent=[
