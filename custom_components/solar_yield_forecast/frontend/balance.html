@@ -1,4 +1,4 @@
-<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Solar Yield Forecast</title>
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Solar Yield Forecast</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,Arial;--bg:#f3f6f9;--ink:#142c40;--mut:#607587;--card:white;--line:#e1e8ed;--a:#008775;--t:#e2f7ef;--gold:#dc8620;--red:#c64e3b}body.dark{--bg:#101c28;--ink:#ecf5fb;--mut:#a0b6c9;--card:#192c3b;--line:#304555;--a:#44dec0;--t:#14473f;--gold:#ffbf58;--red:#ff9380}button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 12px;cursor:pointer}button:hover,select:hover{border-color:var(--a)}button,summary{font-weight:550}aside{position:fixed;inset-block:0;inset-inline-start:0;width:225px;background:#10283b;color:white;display:flex;flex-direction:column;padding:26px 14px;overflow:auto}header,.row,.brand,nav button,.tools,.key{display:flex;align-items:center;gap:10px}.brand{font-size:17px;line-height:1.2;padding:0 8px 30px}.brand svg{color:#ffc157}.brand small,aside small{color:#a5bdcc}small,.mut,footer{font-size:13px;color:var(--mut);line-height:1.55}small{display:block}nav button{width:100%;border:0;background:transparent;color:#bfd2df;padding:13px 14px;margin:3px 0;font-weight:500;gap:14px;white-space:nowrap}nav button:hover{background:#ffffff11}nav button.on{color:white;background:#087f73}aside footer{margin-top:auto;padding:18px 10px 0;color:white;border-top:1px solid #ffffff22}main{margin-inline-start:225px;padding:26px 3%;max-width:1750px}header,.row{justify-content:space-between;flex-wrap:wrap}h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,2.2vw,34px);letter-spacing:-.7px}h2{font-size:18px;letter-spacing:-.3px}h3{font-size:15px}.tools{flex-wrap:wrap;gap:7px}.tools button{display:flex;align-items:center}.pill{font-size:12px;border-radius:30px;background:var(--t);color:var(--a);padding:5px 10px;font-weight:650}.grid,.split,.fields{display:grid;gap:16px;margin-top:19px;grid-template-columns:repeat(4,minmax(0,1fr))}.split{grid-template-columns:minmax(0,2fr) minmax(280px,1fr)}section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0;box-shadow:0 2px 4px #142c4003}.wide{margin-top:18px}.metric strong{overflow-wrap:anywhere;display:block;font-size:clamp(23px,2vw,33px);letter-spacing:-.8px;margin:10px 0 3px;font-variant-numeric:tabular-nums}.metric strong small{display:inline;font-size:13px;font-weight:500;letter-spacing:0}.metric .row{color:var(--mut);font-weight:550;gap:4px}.metric svg{color:var(--a)}.metric:first-child svg{color:var(--gold)}.good{color:var(--a)}.bad{color:var(--red)}.key{flex-wrap:wrap;font-size:12px;color:var(--mut);margin:16px 0 5px;gap:15px}.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-inline-end:5px}.chart text{direction:ltr}.chart{width:100%;height:245px;display:block;overflow:visible;direction:ltr}svg text{fill:var(--mut);font-size:11px}svg [data-i]{cursor:pointer}svg [data-i]:hover{fill:#8293ac22}.ring{width:158px;height:158px;border-radius:50%;display:grid;place-items:center;margin:14px auto}.ring div{background:var(--card);border-radius:50%;height:132px;width:132px;display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:27px;font-weight:700}.pair{padding:9px 0;border-top:1px solid var(--line);color:var(--mut);font-size:13px}.pair b{color:var(--ink)}.scroll{overflow:auto;margin-top:12px}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}th,td{padding:12px 10px;border-bottom:1px solid var(--line);text-align:end}th{font-size:12px;color:var(--mut);font-weight:550;background:var(--bg)}td:first-child,th:first-child{text-align:start}tr[data-m]{cursor:pointer}tbody tr:hover,tr.sel{background:var(--t)}.fields{grid-template-columns:repeat(auto-fit,minmax(178px,1fr))}label{display:flex;flex-direction:column;justify-content:space-between;gap:6px;color:var(--mut);font-size:13px}input{width:100%;color:var(--ink);cursor:text}p,footer{line-height:1.6;margin-top:13px}p{color:var(--mut)}summary{cursor:pointer}button.on,.primary{background:var(--a);color:var(--card)}.note{border-inline-start:4px solid var(--a);padding:12px 16px;background:var(--t);border-radius:8px;margin-top:16px;line-height:1.6}.mini{padding:5px 10px;font-size:13px}.tip{position:fixed;z-index:5;background:#11283d;color:white;pointer-events:none;border-radius:9px;padding:10px;line-height:1.7;box-shadow:0 4px 20px #0002;font-size:13px}
 @media(max-width:1150px){.grid{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}main{padding:20px}.ring{margin:16px auto}}
@@ -18,8 +18,84 @@
 .winner{border:2px solid var(--a)}.winner h3{color:var(--a);font-size:19px;line-height:1.4}
 .winner p{line-height:1.55}.winner tbody tr:first-child{background:var(--t);font-weight:bold}
 .compare-box{padding:10px 0;margin:8px 0;min-width:0}.compare-box summary{cursor:pointer;padding:12px 8px;border-radius:10px;background:var(--t);line-height:1.4}
+body{--mut:#506579;--a:#006e61;--gold:#9e5904;--red:#ac382c;--rail:246px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+body.dark{color-scheme:dark}
+button,select,input,summary{min-height:44px;min-width:44px;max-width:100%}
+summary{padding-block:11px}
+button,select{transition:background-color .16s,border-color .16s,box-shadow .16s}
+button:active{box-shadow:inset 0 0 0 2px currentColor}
+:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+aside :focus-visible,#openNav:focus-visible{outline-color:#ffcf73;outline-offset:-3px}
+[hidden]{display:none!important}
+.tools,.row>* ,header>*,label,.grid>*{min-width:0;max-width:100%}
+.tools{gap:8px}
+section{box-shadow:0 3px 12px #0c304309}
+.metric{border-block-start:3px solid var(--a)}
+.metric:first-child{border-block-start-color:var(--gold)}
+h1,h2,h3{line-height:1.28;text-wrap:balance}
+main{margin-inline-start:var(--rail);transition:margin-inline-start .22s ease;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+aside{display:flex;position:fixed;width:var(--rail);padding:12px;overflow:hidden auto;transition:width .22s ease;z-index:6;background:#10283b}
+#brand,.rail-head,.mobile-head{display:flex;align-items:center;gap:10px}
+.rail-head{justify-content:space-between;min-height:56px;border-bottom:1px solid #ffffff26;padding-bottom:10px;margin-bottom:12px}
+#brand{padding:0 4px;white-space:nowrap}
+#brand small{display:block;margin:0}
+aside svg,.mobile-head svg{flex:none;vertical-align:middle}
+.rail-head button,#openNav{padding:0;border:0;background:transparent;color:#fff;display:grid;place-items:center}
+.rail-head button:hover,#openNav:hover{background:#ffffff20}
+nav{display:flex;flex-direction:column;gap:6px;flex:1;overflow:visible}
+nav button{width:100%;height:46px;flex:none;margin:0;padding:0 13px;gap:12px;text-align:start;white-space:normal;color:#d8e6f2}
+nav button.on,nav button[aria-expanded=true]{background:#096c62;box-shadow:inset 0 0 0 1px #50dec255}
+#extra{position:absolute;inset-inline-start:10px;bottom:66px;background:#19384f;border:1px solid #44627b;border-radius:14px;padding:6px;max-height:calc(100% - 78px);overflow:auto;width:min(250px,calc(100% - 20px));box-shadow:0 12px 30px #0004}
+#extra button{height:auto;padding:10px}
+#more{margin-top:auto}
+.mobile-head,dialog:not([open]){display:none}
+@media(min-width:901px){
+  html[data-compact] body{--rail:72px}
+  html[data-compact] #brand,html[data-compact] nav>button span{display:none}
+  html[data-compact] aside:has(#extra:not([hidden])){width:260px;box-shadow:8px 0 30px #0003}
+  html[data-compact] nav>button{width:46px}
+}
+@media(max-width:900px){
+  body:has(dialog[open]){overflow:hidden}
+  main{margin:0;padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right))}
+  .mobile-head{display:flex;background:#10283b;color:white;padding:6px 12px;padding-top:max(6px,env(safe-area-inset-top));position:sticky;top:0;z-index:4}
+  .mobile-head svg{color:#ffce74}
+  #openNav svg{color:white}
+  dialog{margin:0;margin-inline-end:auto;inset:0;border:0;padding:0;width:min(310px,94vw);max-width:none;height:100%;max-height:none;background:#10283b}
+  dialog::backdrop{background:#061a2c88}
+  dialog[open]{animation:slide .2s ease-out}
+  dialog:dir(rtl){--entry:100%}
+  @keyframes slide{from{transform:translateX(var(--entry,-100%))}}
+  aside{width:100%;position:absolute;padding-block:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-bottom))}
+  input,select{font-size:16px}
+  .grid,.split{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .split{grid-template-columns:minmax(0,1fr)}
+  small,.metric .row{font-size:13px}
+}
+@media(max-width:370px){.grid{grid-template-columns:minmax(0,1fr)}}
+.scroll{container-type:inline-size;overflow:visible}
+@container(max-width:850px){
+ table,tbody,tr{display:block;white-space:normal}
+ thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ tbody tr{padding:8px;border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+ tbody td,tbody td:first-child{display:flex;justify-content:space-between;text-align:end;gap:10px;padding:8px 0;align-items:center}
+ td::before{content:attr(data-label);text-align:start;font-size:13px;color:var(--mut);flex:1}
+ td:last-child{border:0}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.scroll table{white-space:normal;overflow-wrap:anywhere}
+.scroll th,.scroll td{padding-inline:6px}
+.scroll td svg{flex:none;vertical-align:middle}
+#extra svg{vertical-align:middle}
+nav:has(#extra:not([hidden]))>button[data-page]{visibility:hidden}
+html[data-compact] aside:has(#extra:not([hidden])) #more{width:100%}
+html[data-compact] aside:has(#extra:not([hidden])) #more span{display:inline}
+@media(min-width:901px){html[data-compact] aside:has(#extra:not([hidden])){transition:none}}
 </style>
-<aside><div class=brand id=brand></div><nav></nav></aside><main></main><div class=tip hidden></div>
+<div class="mobile-head"><button id="openNav" aria-haspopup="dialog" aria-controls="drawer"></button><b>Solar Yield Forecast</b></div>
+<dialog id="drawer"></dialog>
+<aside><div class="rail-head"><div class="brand" id="brand"></div><button id="toggleNav" aria-controls="navigation"></button></div>
+<nav id="navigation"><button id="more" hidden aria-controls="extra" aria-expanded="false"></button><div id="extra" hidden></div></nav></aside><main></main><div class=tip hidden></div>
 <script>
 const $ = s => document.querySelector(s),
   arr = (n, f) => Array.from({
@@ -61,9 +137,12 @@ const paths = ['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   'M3 5h16v4M3 5v15h18V9H3m18 4h-6v4h6', 'M2 6h18v12H2zM23 10v4M12 8l-3 4h4l-3 4',
   'M3 20V4m0 16h18M6 15l5-6 4 3 6-8M16 4h5v5', 'M3 6h5m4 0h9M3 18h10m4 0h4M8 3h4v6H8zM13 15h4v6h-4z',
   'M12 3a9 9 0 1 1-.01 0M12 8a4 4 0 1 1-.01 0M12 1v3m0 16v3M1 12h3m16 0h3', 'M21 14A9 9 0 0 1 10 3 9.1 9.1 0 1 0 21 14',
-  'M13 2L4 14h7l-1 8 10-13h-8z'
+  'M13 2L4 14h7l-1 8 10-13h-8z',
+  'M3 6h18M3 12h18M3 18h18','M5 5l14 14M19 5L5 19','M3 4h18v16H3zM9 4v16',
+  'M5 12h.1M12 12h.1M19 12h.1','M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6M9 12h6',
+  'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z','M4 12l5 5L20 6'
 ];
-const icon = (i, z = 20) => '<svg width="' + z + '" height="' + z +
+const icon = (i, z = 20) => '<svg aria-hidden="true" width="' + z + '" height="' + z +
   '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="' +
   paths[i] + '"/></svg>';
 const c = {
@@ -576,7 +655,7 @@ function draw() {
       let a = $('.tip');
       a.hidden = false;
       a.innerHTML = labels[i] + ' · ' + unit + '<br>' + sets.map(([l, v, k]) => '<span style="color:' + colors[k] +
-        '">●</span> ' + t(l) + ' ' + maybe(v[i], 2)).join('<br>');
+        '"><svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> ' + t(l) + ' ' + maybe(v[i], 2)).join('<br>');
       a.style.left = Math.max(2, Math.min(innerWidth - a.offsetWidth - 6, e.clientX + 10)) + 'px';
       a.style.top = Math.max(4, e.clientY - a.offsetHeight - 9) + 'px'
     };
@@ -586,14 +665,98 @@ function draw() {
 window.onresize = draw;
 window.onscroll = () => $('.tip').hidden = true;
 
+const mobile = matchMedia('(max-width:900px)');
+const drawer = $('#drawer'), rail = $('aside'), more = $('#more'), extra = $('#extra');
+function hideExtra(){
+  extra.hidden = true;
+  more.setAttribute('aria-expanded','false');
+}
+function fitNav(){
+  if(mobile.matches && !drawer.open)return;
+  const nav = $('nav');
+  const items = [...nav.querySelectorAll('[data-page]')];
+  const available = rail.clientHeight - nav.offsetTop - parseFloat(getComputedStyle(rail).paddingBottom);
+  const step = items[0].offsetHeight + parseFloat(getComputedStyle(nav).gap);
+  const count = Math.floor((available + 6) / step);
+  const visible = count >= items.length ? items.length : Math.max(0,count-1);
+  if(visible === items.length - extra.childElementCount && more.hidden === (visible === items.length))return;
+  hideExtra();
+  items.forEach((button,i)=>i<visible ? nav.insertBefore(button,more) : extra.append(button));
+  more.hidden = visible === items.length;
+  more.classList.toggle('on',!!extra.querySelector('.on'));
+}
+function navLabels(){
+  const compact = document.documentElement.hasAttribute('data-compact');
+  const label = t('Навигация|Navigation|ניווט');
+  drawer.setAttribute('aria-label',label);
+  $('nav').setAttribute('aria-label',label);
+  $('#openNav').setAttribute('aria-label',label);
+  $('#openNav').innerHTML = icon(11);
+  const toggle = $('#toggleNav');
+  toggle.innerHTML = icon(mobile.matches?12:13);
+  toggle.title = t(mobile.matches?'Закрыть|Close|סגירה':compact?'Развернуть меню|Expand navigation|הרחבת התפריט':'Свернуть меню|Collapse navigation|כיווץ התפריט');
+  toggle.setAttribute('aria-label',toggle.title);
+  toggle.setAttribute('aria-expanded',String(mobile.matches || !compact));
+  more.title = t('Ещё|More|עוד');
+  more.setAttribute('aria-label',more.title);
+  more.innerHTML = icon(14)+'<span>'+more.title+'</span>';
+}
+function placeRail(){
+  hideExtra();
+  if(drawer.open)drawer.close();
+  if(mobile.matches)drawer.append(rail);
+  else document.body.insertBefore(rail,drawer);
+  navLabels();
+  fitNav();
+}
+function renderNav(){
+  hideExtra();
+  extra.replaceChildren();
+  $('nav').querySelectorAll('[data-page]').forEach(el=>el.remove());
+  names.forEach((n,i)=>{
+    const button = document.createElement('button');
+    button.dataset.page = i;
+    button.title = t(n);
+    button.setAttribute('aria-label',button.title);
+    if(i===P){button.className='on';button.setAttribute('aria-current','page')}
+    button.innerHTML = icon(i===9?15:i)+'<span>'+button.title+'</span>';
+    button.onclick = ()=>go(i);
+    $('nav').insertBefore(button,more);
+  });
+  more.hidden=true;
+  more.classList.remove('on');
+  navLabels();
+  fitNav();
+}
+$('#openNav').onclick=()=>{drawer.showModal();fitNav();$('#toggleNav').focus()};
+$('#toggleNav').onclick=()=>{
+  if(drawer.open)return drawer.close();
+  document.documentElement.toggleAttribute('data-compact');
+  navLabels();
+};
+more.onclick=()=>{
+  if(!extra.hidden)return hideExtra();
+  extra.hidden=false;
+  more.setAttribute('aria-expanded','true');
+  (extra.querySelector('.on')||extra.firstElementChild).focus();
+};
+drawer.onclose=hideExtra;
+drawer.onclick=e=>{if(e.target===drawer)drawer.close()};
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!extra.hidden){e.preventDefault();hideExtra();more.focus()}
+});
+document.addEventListener('click',e=>{if(!extra.contains(e.target)&&!more.contains(e.target))hideExtra()});
+$('nav').addEventListener('focusout',e=>{if(e.relatedTarget&&!$('nav').contains(e.relatedTarget))hideExtra()});
+mobile.addEventListener('change',placeRail);
+new ResizeObserver(fitNav).observe(rail);
+new ResizeObserver(draw).observe($('main'));
+
 function go(i) {
+  if(drawer.open)drawer.close();
   P = i;
   render();
-  scrollTo(0, 0);
-  $('nav .on').scrollIntoView({
-    block: 'nearest',
-    inline: 'center'
-  })
+  scrollTo(0,0);
+  $('h1').focus({preventScroll:true});
 }
 const maybe = (v, d = 1) => v == null ? '—' : N(v, d),
   money = v => v == null ? '—' : cash(v);
@@ -894,14 +1057,14 @@ function recommendation(m,monthName){
     ['Экономия на износе|Wear savings|חיסכון בבלאי',(a.out-b.out)*c.wear]
   ].sort((x,y)=>Math.abs(y[1])-Math.abs(x[1]));
   const tableRows=rows.map((x,i)=>[
-    (i===0?'<strong>★ ':'')+mode(x)+(i===0?'</strong>':'')+(x.selected?' ✓':''),
+    (i===0?'<strong>'+icon(16,16)+' ':'')+mode(x)+(i===0?'</strong>':'')+(x.selected?' '+icon(17,16):''),
     cash(x.net),signed(delta(x)),en(x.morningExport),cash(x.sale),cash(x.buy),cash(x.fine),cash(x.out*c.wear)]);
   const details=(title,html)=>'<details class="compare-box"><summary>'+t(title)+'</summary>'+html+'</details>';
   const other=rows.find(x=>x.s===b.s&&x.sell!==b.sell);
   const effect=b.sell?b.net-other.net:other.net-b.net;
   const advice=Math.abs(effect)<.005?'Утренняя продажа не меняет выгоду|Morning export makes no difference|מכירת בוקר אינה משנה את התועלת':
     effect>0?'Выгоднее продавать утром|Morning export pays more|עדיף למכור בבוקר':'Выгоднее без утренней продажи|Skipping morning export pays more|עדיף ללא מכירה בבוקר';
-  return '<section class="wide winner"><h2>'+heading+'</h2><h3>★ '+mode(b)+'</h3><p>'+t(descriptions[b.s])+'</p>'+
+  return '<section class="wide winner"><h2>'+heading+'</h2><h3>'+icon(16,18)+' '+mode(b)+'</h3><p>'+t(descriptions[b.s])+'</p>'+
     pair('Выгода за месяц после износа|Monthly benefit after wear|תועלת חודשית לאחר בלאי',cash(b.net))+
     pair('Выбранный вариант|Selected model|מודל נבחר',mode(a))+
     pair('Выгода выбранного варианта|Selected benefit|תועלת במצב נבחר',cash(a.net))+
@@ -912,11 +1075,26 @@ function recommendation(m,monthName){
     pair(advice,cash(Math.abs(effect)))+
     pair('Утренний экспорт в лучшем варианте|Morning sales in top mode|יצוא בוקר במצב המוביל',en(b.morningExport))+
     note('Сравниваем 14 вариантов с батареей при одинаковой выработке и нагрузке с шагом 15 минут. Месяц начинается с минимального заряда. Остаток в конце не оценивается. Выгода равна экономии на покупках относительно дома без станции плюс продажи за вычетом штрафа, расходов и износа. Рекомендация не меняет настройки SEM.|14 battery modes share the same 15-minute generation and demand. Initial charge is minimal. Ending energy is not priced. Benefit is avoided imports versus no plant plus sales less penalties, costs and wear. SEM settings stay unchanged.|נבדקות 14 אפשרויות עם סוללה באותו ייצור ועומס ברבעי שעה. הטעינה מתחילה במינימום וליתרה אין ערך כספי. התועלת כוללת חיסכון לעומת בית ללא מערכת והכנסות בניכוי קנס, הוצאות ובלאי. הגדרות SEM אינן משתנות.')+
-    details('Рейтинг всех вариантов · ✓ выбранный|All modes ranked · ✓ selected|דירוג כל האפשרויות · ✓ בחירה',
+    details('Рейтинг всех вариантов · '+icon(17,16)+' выбранный|All modes ranked · '+icon(17,16)+' selected|דירוג כל האפשרויות · '+icon(17,16)+' בחירה',
       table(['Стратегия|Strategy|אסטרטגיה','Выгода|Benefit|תועלת','Разница|Difference|הפרש','Продано утром|Morning export|יצוא בוקר','Продажа|Sales|מכירה','Покупка|Imports|רכישה',fineT,wearTitle],tableRows)+
       [0,4,5,6,7,8,9].map(i=>'<p><b>'+t(strategies[i])+'</b> — '+t(descriptions[i])+'</p>').join(''))+
     details('Для справки · вне рейтинга|Reference only · excluded from ranking|להשוואה בלבד מחוץ לדירוג',references.map(x=>pair(strategies[x.s],cash(x.net))).join(''))+'</section>';
 }
+
+function labelTables(){
+  document.querySelectorAll('table:not([data-responsive])').forEach(table=>{
+    table.dataset.responsive='';
+    const headings = [...table.tHead.rows[0].cells].map(cell=>cell.textContent.trim()||t('Солнце|Sun|שמש'));
+    table.querySelectorAll('tbody tr').forEach(row=>{
+      [...row.cells].forEach((cell,i)=>cell.dataset.label=headings[i]);
+      if(row.hasAttribute('data-m')){
+        row.tabIndex=0;
+        row.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();row.click()}};
+      }
+    });
+  });
+}
+new MutationObserver(labelTables).observe($('main'),{subtree:true,childList:true});
 
 function render() {
   document.documentElement.dir = L === 2 ? 'rtl' : 'ltr';
@@ -925,8 +1103,7 @@ function render() {
   charts = [];
   $('.tip').hidden = true;
   $('#brand').innerHTML = icon(1, 34) + '<b>Solar Yield<small>Forecast</small></b>';
-  $('nav').innerHTML = names.map((n, i) => '<button class="' + (P === i ? 'on' : '') + '" onclick="go(' + i + ')">' + icon(
-    i===9?4:i) + t(n) + '</button>').join('');
+  renderNav();
   Object.assign(c, data.rates[M]);
   D=Math.min(D,days(M)-1);
   let mn = months(),
@@ -935,7 +1112,7 @@ function render() {
     o = sim(M),
     lbl = arr(days(M), i => i + 1),
     ds = x.ds;
-  let head = '<header><div><h1>' + t(names[P]) + '</h1><small>' + Y + ' · ' + N(sum(c.groups, g => g[3]), 2) + ' kWp · ' +
+  let head = '<header><div><h1 tabindex="-1">' + t(names[P]) + '</h1><small>' + Y + ' · ' + N(sum(c.groups, g => g[3]), 2) + ' kWp · ' +
     data.today + '</small></div><div class=tools>' + (P===9?'':sel(mn, M, 'M=+this.value;D=0;render()')) + sel(['RU', 'EN', 'HE'], L,
       'L=+this.value;render()') + '<button aria-label="Theme" onclick="dark=!dark;render()">' + icon(dark ? 1 : 9) +
     '</button></div></header>';
@@ -1038,7 +1215,7 @@ function render() {
       [pvT, a.map(v => iso(v.m,days(v.m)-1)<launch?null:v.pv), 0],
       [exT, a.map(v => iso(v.m,days(v.m)-1)<launch?null:v.exp), 2],
       [quota, c.norm, 1, 1]
-    ], u()) + table(['☀', pvT, exT, impT, 'Urban ₪', t(fineT) + ' ₪', resT], scenarios.map((v, i) => [
+    ], u()) + table([icon(1,16), pvT, exT, impT, 'Urban ₪', t(fineT) + ' ₪', resT], scenarios.map((v, i) => [
       ['−20%', '100%', '+15%'][i], N(v.pv), N(v.exp), N(v.imp), N(v.urbanPay), N(v.fine), N(v.gain)
     ]))) + note(
       'Сценарии моделируют полные месяцы эксплуатации. Для ближайших дат берётся прогноз интеграции, далее расчётный ориентир. Меняется солнечная энергия будущих дней. Это не показания счётчиков.|Full operating months are simulated using near-term integration forecasts and modeled reference thereafter. Future solar input varies. These are not meter readings.|תרחישים לחודשי פעילות מלאים לפי תחזית קרובה ואומדן להמשך. השינוי חל על ייצור עתידי. אין אלו קריאות מונה.'
@@ -1180,6 +1357,10 @@ function render() {
     ) : '') + body + '<footer>' + t(
     'Оценки сценарные. Управление оборудованием отключено.|Scenario estimates only. No equipment control.|אומדנים בלבד ללא שליטה בציוד.'
     ) + '</footer>';
+  const selects = document.querySelectorAll('header select');
+  selects[selects.length-1].setAttribute('aria-label',t('Язык|Language|שפה'));
+  if(selects.length>1)selects[0].setAttribute('aria-label',t('Месяц|Month|חודש'));
+  $('header button').setAttribute('aria-label',t('Сменить тему|Switch theme|החלפת ערכת נושא'));
   if(P===9)calculateBill();
   draw()
 }
@@ -1217,4 +1398,5 @@ function billDisplay(exp, night, day) {
       .fine))
 }
 render();
+placeRail();
 </script></html>
