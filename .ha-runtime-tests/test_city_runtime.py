@@ -40,6 +40,11 @@ async def test_home_city_manual_selector_and_options_start(hass, enable_custom_i
     entry=MockConfigEntry(domain='solar_yield_forecast',data={},title='Roof')
     entry.add_to_hass(hass)
     result=await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == FlowResultType.MENU
+    assert "site" in result["menu_options"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "site"}
+    )
     assert result['type']==FlowResultType.FORM
     result=await hass.config_entries.options.async_configure(result['flow_id'],
         {'location_method':'city','daily_sensor':'sensor.energy','dc_power_sensor':'sensor.power'})

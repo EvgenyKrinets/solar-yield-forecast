@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from homeassistant.components.recorder.db_schema import MAX_STATE_ATTRS_BYTES, StateAttributes
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers.entity_platform import PlatformData
+from homeassistant.helpers import entity_platform
 
 from custom_components import solar_yield_forecast as integration
 from custom_components.solar_yield_forecast.button import SolarYieldRecalculateButton
@@ -31,8 +31,17 @@ class RecorderTests(IsolatedAsyncioTestCase):
 
     async def add_entity(self, entity, entity_id):
         domain = entity_id.split(".", 1)[0]
-        platform_data = PlatformData(self.hass, domain=domain, platform_name=DOMAIN)
-        platform = SimpleNamespace(platform_name=DOMAIN, config_entry=None, platform_data=platform_data)
+        platform = SimpleNamespace(
+            platform_name=DOMAIN, config_entry=None, domain=domain,
+            component_translations={}, platform_translations={},
+            default_language_platform_translations={},
+            object_id_component_translations={}, object_id_platform_translations={},
+        )
+        # HA 2025.1 predates the separate PlatformData object.
+        if hasattr(entity_platform, "PlatformData"):
+            platform.platform_data = entity_platform.PlatformData(
+                self.hass, domain=domain, platform_name=DOMAIN
+            )
         entity.entity_id = entity_id
         entity.add_to_platform_start(self.hass, platform, None)
         await entity.add_to_platform_finish()
