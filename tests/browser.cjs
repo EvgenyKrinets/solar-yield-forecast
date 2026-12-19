@@ -22,10 +22,10 @@ const fs=require('node:fs');
  });
  for(const width of [360,850,1400]){
    await page.setViewportSize({width,height:900});await page.waitForTimeout(150);
-   const svg=page.locator('solar-comparison-card').locator('svg');
+   const svg=page.locator('solar-comparison-card').locator('.chart-wrap > svg');
    const box=await svg.boundingBox();assert.ok(box.width<=width);
    const metrics=await page.locator('solar-comparison-card').evaluate(card=>{
-     const root=card.shadowRoot,svg=root.querySelector('svg'),dates=[...root.querySelectorAll('.day>span')];
+     const root=card.shadowRoot,svg=root.querySelector('.chart-wrap > svg'),dates=[...root.querySelectorAll('.day>span')];
      return {font:getComputedStyle(root.querySelector('.legend')).fontSize,family:getComputedStyle(root.querySelector('ha-card')).fontFamily,
        labelScale:svg.getBoundingClientRect().width/svg.viewBox.baseVal.width,
        curve:root.querySelector('.series-line').getAttribute('d'),
@@ -131,7 +131,7 @@ const fs=require('node:fs');
  assert.equal(await page.locator('.weather-warning').count(),0);
  await page.evaluate(()=>document.querySelector('solar-comparison-card').setConfig({size:'compact'}));
  await page.waitForTimeout(100);
- assert.equal(await page.locator('svg').evaluate(e=>e.viewBox.baseVal.height),260);
+ assert.equal(await page.locator('.chart-wrap > svg').evaluate(e=>e.viewBox.baseVal.height),260);
  await page.locator('[data-forecast-range="30"]').click();
  assert.equal(await page.locator('.day').count(),30);
  assert.equal(await page.locator('.day.ensemble').count(),14);
@@ -183,9 +183,9 @@ const fs=require('node:fs');
  await page.locator('[data-toggle="0"]').click();
  const wrap=page.locator('.chart-wrap');const rect=await wrap.boundingBox();
  await wrap.dispatchEvent('touchstart',{touches:[{identifier:1,clientX:rect.x+100,clientY:rect.y+100},{identifier:2,clientX:rect.x+200,clientY:rect.y+100}]});
- await page.locator('svg').evaluate(el=>window.gestureSvg=el);
+ await page.locator('.chart-wrap > svg').evaluate(el=>window.gestureSvg=el);
  await wrap.dispatchEvent('touchmove',{touches:[{identifier:1,clientX:rect.x+50,clientY:rect.y+100},{identifier:2,clientX:rect.x+250,clientY:rect.y+100}]});
- assert.ok(await page.locator('svg').evaluate(el=>el===window.gestureSvg&&el.isConnected));
+ assert.ok(await page.locator('.chart-wrap > svg').evaluate(el=>el===window.gestureSvg&&el.isConnected));
  await wrap.dispatchEvent('touchend',{touches:[{identifier:1,clientX:rect.x+50,clientY:rect.y+100}]});
  const rebased=await page.locator('solar-comparison-card').evaluate(c=>[...c._view]);
  await wrap.dispatchEvent('touchmove',{touches:[{identifier:1,clientX:rect.x+50,clientY:rect.y+100}]});
@@ -206,7 +206,7 @@ const fs=require('node:fs');
  assert.equal(await page.locator('solar-comparison-card').evaluate(c=>c.scrollTop),before);
  assert.ok(await page.locator('solar-comparison-card').evaluate(c=>c.shadowRoot.querySelector('ha-card')===window.savedCard&&c.shadowRoot.querySelector('[data-toggle="2"]')===window.savedButton));
  await page.locator('solar-comparison-card').evaluate(c=>{c._view=[8.389241211,17.6205801];c._render();});
- const labels=await page.locator('svg text').allTextContents();
+ const labels=await page.locator('.chart-wrap > svg text').allTextContents();
  assert.ok(labels.filter(t=>t.includes(':')).every(t=>/^\d{2}:\d{2}$/.test(t)));
  await page.evaluate(panelTag=>{
    window.panelMessages=[];
@@ -253,10 +253,37 @@ const fs=require('node:fs');
  const app=page.locator(panelTag);
  await app.locator('.energy').click();
  const frame=app.frameLocator('iframe');
- await frame.locator('nav button').first().waitFor({timeout:5000});
+ const openNav=frame.locator('#openNav');
+ const extra=frame.locator('#more');
+ const navigate=async i=>{
+   const mobile=await openNav.isVisible();
+   if(mobile)await openNav.click();
+   const item=frame.locator('button[data-page="'+i+'"]');
+   if(!await item.isVisible())await extra.click();
+   assert.ok(await item.evaluate(el=>el.offsetWidth>=44&&el.offsetHeight>=44));
+   await item.click();
+   if(mobile)assert.equal(await frame.locator('dialog').isVisible(),false);
+   assert.equal(await frame.locator('nav [aria-current="page"]').textContent(),await frame.locator('h1').innerText());
+ };
+ await openNav.waitFor({timeout:5000});
+ await openNav.click();
+ await app.locator("iframe").evaluate(el=>el.scrollIntoView({block:"center"}));
+ await extra.click();
+ assert.equal(await extra.getAttribute('aria-expanded'),'true');
+ await page.keyboard.press('Escape');
+ assert.equal(await extra.getAttribute('aria-expanded'),'false');
+ await page.keyboard.press('Escape');
+ await frame.locator('dialog').waitFor({state:'hidden'});
+ await page.setViewportSize({width:1360,height:900});
+ const toggle=frame.locator('#toggleNav');
+ await toggle.click();
+ assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+ await navigate(1);
+ await toggle.click();
+ assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+ await page.setViewportSize({width:390,height:500});
  for(let i=0;i<10;i++){
-   await frame.locator('nav button').nth(i).click();
-   assert.equal(await frame.locator('nav button.on').innerText(),await frame.locator('h1').innerText());
+   await navigate(i);
    assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
    if(i===1){
      const day=frame.locator('.day-picker select');
@@ -274,7 +301,7 @@ const fs=require('node:fs');
      assert.match(await frame.locator('.winner').innerText(),/Лучший результат в модели/);
      await frame.locator('.winner summary').first().click();
      assert.equal(await frame.locator('.winner table tbody tr').count(),14);
-     assert.match(await frame.locator('.winner table tbody tr').first().innerText(),/★/);
+     assert.equal(await frame.locator('.winner table tbody tr').first().locator('strong svg path').count(),1);
      await frame.getByRole('button',{name:/Утренняя продажа из батареи · Выкл/}).click();
      assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
      await frame.getByRole('button',{name:/Утренняя продажа из батареи · Вкл/}).click();
@@ -355,7 +382,7 @@ const fs=require('node:fs');
    assert.ok(await app.locator('main section button.action').evaluateAll(btns=>btns.length===2&&btns.every(b=>b.scrollWidth<=b.clientWidth+1&&b.clientHeight>=44)));
    await frame.locator('header select').last().selectOption(language);
    for(let i=0;i<10;i++){
-     await frame.locator('nav button').nth(i).click();
+     await navigate(i);
      if(i===9)await frame.locator('.bill-tabs button').last().click();
      const overflow=await frame.locator('html').evaluate(el=>el.scrollWidth-el.clientWidth);
      assert.ok(overflow<3,'Overflow '+overflow+' on page '+i+' width '+width);

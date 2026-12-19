@@ -720,9 +720,9 @@ class SolarComparisonCard extends HTMLElement {
     rows.forEach((d,i)=>{
       const label=`${d.date}: факт ${d.a===null?'нет данных':d.a.toFixed(1)+' кВт·ч'}, исторический прогноз ${d.p===null?'нет данных':d.p.toFixed(1)+' кВт·ч'}, текущий прогноз ${d.f===null?'нет данных':d.f.toFixed(1)+' кВт·ч'}; дней факта: ${d.count}, дней прогноза: ${d.pc}`;
       if(dense){
-        const bars=[[this._visible[1],d.a,'#ff9e3d'],[!this._hideOriginal,d.p,'#a855f7'],[this._visible[2],d.f,'#16a06a']]
+        const bars=[[this._visible[1],d.a,'#ff9e3d'],[!this._hideOriginal,d.p,'#a855f7',true],[this._visible[2],d.f,'#16a06a']]
           .filter(([visible,value])=>visible&&value!==null)
-          .map(([,value,color])=>`<span><i style="background:${color};width:${Math.max(0,value/max*100)}%"></i><bdi>${value.toFixed(1)}</bdi></span>`).join('');
+          .map(([,value,color,historical])=>`<span><i${historical?' data-historical="true"':''} style="background:${color};width:${Math.max(0,value/max*100)}%"></i><bdi>${value.toFixed(1)}</bdi></span>`).join('');
         svg+=`<button data-date="${d.date}" aria-label="${label}" title="${label}"><bdi>${monthly?d.date.slice(0,7):d.date}</bdi><span class="series">${bars||'—'}</span></button>`;
         return;
       }
@@ -799,7 +799,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-14-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-15-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -901,7 +901,7 @@ class SolarYieldForecastPanel extends HTMLElement {
     status.textContent='…';
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.14.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.15.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');
