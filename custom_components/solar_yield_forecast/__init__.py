@@ -17,7 +17,7 @@ from .coordinator import SolarYieldCoordinator
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-15-1"
+PANEL_TAG = "solar-yield-forecast-panel-v1-16-0"
 
 
 
@@ -171,3 +171,9 @@ async def async_unload_entry(hass, entry):
         hass.data[DOMAIN][entry.entry_id].async_stop_tracking()
         hass.data[DOMAIN].pop(entry.entry_id, None)
     return success
+
+
+async def async_remove_entry(hass, entry):
+    """Remove the separate import cache only when the entry is deleted."""
+    from homeassistant.helpers.storage import Store
+    await Store(hass, 1, f"{DOMAIN}_import_{entry.entry_id}").async_remove()

@@ -47,3 +47,18 @@ node --test tests/browser-webkit.cjs
 ```
 
 The WebKit suite loads the bundled card and balance page with mock Home Assistant data. It uses Playwright's iPhone 14 device profiles, taps and synthetic pointer and multi-touch events. Report physical iPhone results separately. Check Safari and Home Assistant Companion for native scrolling, pinch and pan, rotation, safe areas and returning from Energy balance in Russian, English and Hebrew.
+
+For tariff changes, use a trusted local checkout of Sungrow Energy Manager 4.2.0.
+The standalone comparison covers every elapsed minute of 2027 in Asia/Jerusalem,
+including both clock transitions. The CI reference is pinned to the release commit.
+
+```bash
+python tests/compare_sem.py ../sungrow-grid-pid
+```
+
+Run the HA runtime suite separately from the standalone tests, in a fresh Python 3.12 virtual environment.
+
+```bash
+python -m pip install pytest-homeassistant-custom-component==0.13.205 home-assistant-frontend==20250109.2
+python -m pytest --asyncio-mode=auto -q .ha-runtime-tests
+```

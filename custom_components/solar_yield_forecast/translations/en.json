@@ -261,7 +261,7 @@
       },
       "rates": {
         "title": "Prices and discount schedule",
-        "description": "Prices in ₪/kWh apply from the first day of the selected month. Select the days when discounts start. Equal hours disable the discount.",
+        "description": "Prices apply from the first day of the selected month. Use local time, seconds 00. Select starting days. Equal times disable new windows.",
         "data": {
           "effective": "Effective month",
           "night": "Discounted import",
@@ -269,32 +269,42 @@
           "price": "Base export",
           "bonus": "Urban bonus up to target",
           "fine": "Shortfall penalty",
-          "start": "Start hour",
-          "end": "End hour",
+          "start": "Start time",
+          "end": "End time",
           "week0": "Sunday",
           "week1": "Monday",
           "week2": "Tuesday",
           "week3": "Wednesday",
           "week4": "Thursday",
           "week5": "Friday",
-          "week6": "Saturday"
+          "week6": "Saturday",
+          "schedule_effective": "Schedule effective from",
+          "schedule_only": "Save schedule only",
+          "copy_sem": "Copy current SEM hours and days once",
+          "carry": "Finish the previous night",
+          "prices_only": "Save prices only"
         },
         "data_description": {
-          "effective": "Choose any date in the first month of the new prices and schedule. This replaces the entry for that month until the next rate change.",
+          "effective": "Choose any date in the first month of the new prices. Saving replaces that month unless you select schedule only.",
           "night": "Price per kWh after discount. For 20% off 0.63520 enter 0.50816.",
           "day": "Standard price per kWh outside discount hours. Use the exact bill rate, e.g. 0.63520.",
           "price": "Base payment for every exported kWh, including surplus. Exclude the Urban bonus.",
           "bonus": "Extra payment per exported kWh up to the monthly target. A ₪0.48 base plus ₪0.06 gives ₪0.54 within the target.",
           "fine": "Penalty per missing kWh of export. A 100 kWh shortfall at ₪0.10 costs ₪10.",
-          "start": "First discounted hour in site time. Enter 23 to start at 23:00. For overnight periods set the start later than the end.",
-          "end": "Standard pricing resumes at this hour. An end of 7 discounts through 06:59. Equal start and end hours disable discounts.",
+          "start": "First discounted minute, e.g. 23:30.",
+          "end": "First standard minute, e.g. 07:30.",
           "week0": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
           "week1": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
           "week2": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
           "week3": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
           "week4": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
           "week5": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
-          "week6": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday."
+          "week6": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
+          "schedule_effective": "Optional local date. Leave blank to use the first day of the price month.",
+          "schedule_only": "Keep price history unchanged. The date above sets when the schedule starts.",
+          "copy_sem": "Replace the time and weekday fields below with the current Sungrow settings on save. No device commands.",
+          "carry": "At a change of schedule, keep the previous overnight window until its original end. Off uses the new rules from midnight. Prices always follow consumption date.",
+          "prices_only": "Keep all days, times and previous-night rules unchanged."
         }
       },
       "targets": {
@@ -379,7 +389,10 @@
       "city_search_failed": "Search unavailable. Retry or use manual coordinates.",
       "duplicate_meter": "Select separate meters.",
       "invalid_balance": "Check capacity and cost totals.",
-      "invalid_load": "Four hours of peak load cannot exceed daily consumption."
+      "invalid_load": "Four hours of peak load cannot exceed daily consumption.",
+      "invalid_tariff_time": "Select a valid local time with zero seconds and check the date.",
+      "sem_unavailable": "Check that exactly one Sungrow manager is loaded with the same time zone and whole-minute times.",
+      "tariff_mode_conflict": "Clear Save prices only to save or copy a schedule."
     }
   },
   "entity": {

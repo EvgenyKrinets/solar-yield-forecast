@@ -258,3 +258,30 @@ test('landscape · switching RU → HE → EN in the forecast panel', () =>
     await card.locator('.expand').tap();
     assert.equal(await card.getAttribute('expanded'), null);
   }));
+
+for (const lang of ['ru', 'en', 'he']) {
+  test(lang + ' · tariff estimate and SEM diagnostics on mobile', () =>
+    mount(browser, lang, false, async ({ panel }) => {
+      await panel.evaluate(host => {
+        const call=host.hass.callApi;
+        host.hass.callApi=async (...args)=>{
+          const data=await call(...args);
+          if(args[1].includes('/balance/')){
+            data.sem_check='different';
+            data.grid['2026-10-01']={grid_import:1,cheap:.5,estimated_hour:1};
+            data.rates[9].start_minute=17;
+            data.rates[9].end_minute=43;
+            data.tariff_windows={'2026-10-01':[[1397,1440]]};
+          }
+          return data;
+        };
+      });
+      await panel.locator('.energy').tap();
+      const frame=panel.frameLocator('iframe');
+      const main=frame.locator('main');
+      const copy=await main.innerText();
+      assert.match(copy,/SEM/);
+      assert.match(copy,({ru:/оценочной/,en:/estimated tariff split/,he:/חלוקה משוערת/})[lang]);
+      await fits(frame.locator('html'));
+    }));
+}

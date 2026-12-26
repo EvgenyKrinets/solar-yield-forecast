@@ -17,6 +17,7 @@ from .geocoding import normalized_locations, location_label
 from .const import API_GEOCODING
 from .balance import METERS, MODEL, rates_at, settings
 from .city_catalog import async_city_catalog
+from .tariff import minutes, save_rates, sem_schedule
 
 from .const import (
     CONF_ADD_ANOTHER,
@@ -387,21 +388,43 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         return self.async_show_form(step_id="meters", data_schema=vol.Schema(fields), errors=errors)
 
     async def async_step_rates(self, user_input=None):
-        from datetime import date
         from homeassistant.util import dt as dt_util
-        now = dt_util.now()
+        zone = self._current.get(CONF_TIME_ZONE) or self.hass.config.time_zone
+        try:
+            tz = ZoneInfo(zone)
+        except (ZoneInfoNotFoundError, ValueError):
+            tz = ZoneInfo(TIMEZONE)
+        now = dt_util.now(tz)
         month = now.date().replace(day=1).isoformat()
-        current = rates_at(self._balance, month)
+        current = rates_at(self._balance, now.date().isoformat())
+        _, sem = sem_schedule(self.hass, tz)
+        errors = {}
         if user_input is not None:
-            record = dict(user_input)
-            start = date.fromisoformat(record.pop("effective")).replace(day=1).isoformat()
-            return await self._save_balance({"rates": {**self._balance.get("rates",{}), start:record}})
-        fields = {vol.Required("effective",default=month):selector.DateSelector()}
-        for k,v in current.items():
-            fields[vol.Required(k, default=v)] = (
-                selector.BooleanSelector() if k.startswith("week") else
-                _number(0,23,1) if k in ("start","end") else _number(0,1000,"any"))
-        return self.async_show_form(step_id="rates", data_schema=vol.Schema(fields))
+            if user_input.get("prices_only") and (user_input.get("schedule_only") or user_input.get("copy_sem")):
+                errors["base"] = "tariff_mode_conflict"
+            elif user_input.get("copy_sem") and not sem:
+                errors["base"] = "sem_unavailable"
+            else:
+                try:
+                    updated = save_rates(self._balance, user_input, sem)
+                except (TypeError, ValueError, KeyError):
+                    errors["base"] = "invalid_tariff_time"
+                else:
+                    return await self._save_balance(updated)
+        fields = {vol.Required("effective", default=month): selector.DateSelector()}
+        for key in ("night", "day", "price", "bonus", "fine"):
+            fields[vol.Required(key, default=current[key])] = _number(0, 1000, "any")
+        fields[vol.Required("prices_only", default=False)] = selector.BooleanSelector()
+        fields[vol.Optional("schedule_effective")] = selector.DateSelector()
+        fields[vol.Required("schedule_only", default=False)] = selector.BooleanSelector()
+        if sem:
+            fields[vol.Required("copy_sem", default=False)] = selector.BooleanSelector()
+        for key in ("start", "end"):
+            h, m = divmod(minutes(current, key), 60)
+            fields[vol.Required(key, default=f"{h:02}:{m:02}:00")] = selector.TimeSelector()
+        for key in ("carry", *(f"week{i}" for i in range(7))):
+            fields[vol.Required(key, default=current[key])] = selector.BooleanSelector()
+        return self.async_show_form(step_id="rates", data_schema=vol.Schema(fields), errors=errors)
 
     async def async_step_targets(self, user_input=None):
         if user_input is not None:

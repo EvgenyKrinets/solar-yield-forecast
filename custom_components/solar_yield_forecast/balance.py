@@ -1,7 +1,8 @@
 """Read-only energy balance. No dependency on the forecast store or its schema."""
 
 from datetime import datetime, timedelta, timezone
-from math import isfinite
+from .import_archive import allocate, changes, read_detail
+from .tariff import RATES, calendar_for, compare_sem, day_windows, off_peak, rates_at
 
 from .climate import climate_for
 from .seasonal import seasonal_report
@@ -20,16 +21,6 @@ TARGETS = [
     1366.5,
     1141.5,
 ]
-RATES = dict(
-    night=0.53,
-    day=0.64,
-    price=0.48,
-    bonus=0.06,
-    fine=0.10,
-    start=23,
-    end=7,
-    **{f"week{i}": i < 5 for i in range(7)},
-)
 MODEL = dict(
     cost=0,
     bat=0,
@@ -59,44 +50,17 @@ def settings(config):
     }
 
 
-def rates_at(options, day):
-    history = options.get("rates", {})
-    key = max((k for k in history if k <= day), default=None)
-    return {**RATES, **history.get(key, {})}
-
-
-def off_peak(local, rates):
-    start, end = rates["start"], rates["end"]
-    hour = local.hour
-    # ISO weekday modulo 7 is Sunday=0. Keep each kWh on its actual
-    # billing date, but select overnight eligibility by the starting day.
-    weekday = local.isoweekday() % 7
-    if start > end and hour < end:
-        weekday = (weekday - 1) % 7
-    inside = start <= hour < end if start <= end else hour >= start or hour < end
-    return inside and rates[f"week{weekday}"]
-
-
 def hourly_changes(rows):
     """Difference adjacent hourly sums only. Ignore unknown baselines and gaps."""
-    sums = {}
-    for row in rows:
-        stamp = row["start"]
-        stamp = int(stamp.timestamp() if isinstance(stamp, datetime) else stamp)
-        value = row.get("sum")
-        if value is not None and isfinite(value):
-            sums[stamp] = value
-    return {
-        t: max(0, v - sums[t - 3600])
-        for t, v in sums.items()
-        if t - 3600 in sums and v >= sums[t - 3600] - 1e-8
-    }
+    return changes(rows, 3600)
 
 
-def aggregate(rows, options, tz, first, stop):
+def aggregate(rows, options, tz, first, stop, detail=None):
     keys = (*METERS, "pv_meter")
     changes = {key: hourly_changes(rows.get(options.get(key), [])) for key in keys}
     result = {}
+    detail = detail or {}
+    spans = {}
     for stamp in range(int(first.timestamp()), int(stop.timestamp()), 3600):
         local = datetime.fromtimestamp(stamp, tz)
         day = local.date().isoformat()
@@ -116,8 +80,19 @@ def aggregate(rows, options, tz, first, stop):
                 rec[key] += series[stamp]
         if rec["grid_import"] is None:
             rec["cheap"] = None
-        elif off_peak(local, rates_at(options, day)):
-            rec["cheap"] += changes["grid_import"][stamp]
+        else:
+            if day not in spans:
+                spans[day] = day_windows(options, local.date())
+            cheap, quality = allocate(stamp, changes["grid_import"][stamp],
+                                      local.hour * 60 + local.minute, spans[day], detail)
+            rec["cheap"] += cheap
+            if quality != "hour":
+                rec[quality] = rec.get(quality, 0) + 1
+            if rec["hours"] == len(rec.get("flows", ())):
+                rec.setdefault("hourly_cheap", []).append(cheap)
+    for rec in result.values():
+        if rec["cheap"] is not None:
+            rec["cheap"] = min(rec["cheap"], rec["grid_import"])
     return result
 
 
@@ -146,6 +121,10 @@ async def report(coordinator, year):
                 statistics_during_period,
             )
 
+            sensor = options.get("grid_import")
+            archive = getattr(coordinator, "import_archive", None)
+            saved_detail = archive.hours if archive and archive.sensor == sensor else {}
+
             def read():
                 rows = statistics_during_period(
                     coordinator.hass,
@@ -156,7 +135,18 @@ async def report(coordinator, year):
                     {"energy": "kWh"},
                     {"sum"},
                 )
-                return aggregate(rows, options, tz, first, stop)
+                detail = saved_detail
+                if sensor and any(r.get("start_minute") or r.get("end_minute")
+                                  for r in (*options.get("rates", {}).values(),
+                                            *options.get("schedules", {}).values())):
+                    try:
+                        fresh = read_detail(coordinator.hass, sensor, first.astimezone(timezone.utc),
+                                            stop.astimezone(timezone.utc))
+                        detail = {**saved_detail, **fresh}
+                    except Exception:
+                        import logging
+                        logging.getLogger(__name__).warning("Using archived or hourly imports", exc_info=True)
+                return aggregate(rows, options, tz, first, stop, detail)
 
             grid = await get_instance(coordinator.hass).async_add_executor_job(read)
         except Exception:
@@ -184,8 +174,17 @@ async def report(coordinator, year):
             )
             if snapshot:
                 saved[k] = snapshot.get("kwh")
+    calendar, clocks = calendar_for(year, tz, options)
+    midnight = datetime.combine(now.date(), datetime.min.time(), tz)
+    completed = int((now.replace(minute=0, second=0, microsecond=0).timestamp()
+                     - midnight.timestamp()) // 900)
     return dict(
         year=year,
+        tariff_windows=calendar,
+        clocks=clocks,
+        completed_quarters=completed,
+        sem_check=compare_sem(getattr(coordinator, "hass", None), tz, options, now.date()),
+        site_zone=str(tz),
         today=now.date().isoformat(),
         climate=await climate_for(coordinator, now.date()),
         **seasonal_report(coordinator, year, now),
@@ -193,7 +192,7 @@ async def report(coordinator, year):
             day:[point["power_w"]/1000 for point in points]
             for day,points in data.get("power_profiles_by_date",{}).items()
             if day.startswith(prefix) and day>=now.date().isoformat()
-            and not coordinator.weather_error and len(points)==96
+            and not coordinator.weather_error and len(points) in (92, 96, 100)
         },
         day_offsets={
             (first+timedelta(days=i)).date().isoformat():

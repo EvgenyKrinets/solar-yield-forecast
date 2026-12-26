@@ -458,3 +458,42 @@ test('supplier totals use historical prices even without export, fail closed on 
  data.grid['2026-10-31'].cheap=null;
  for(const k of ['buy','cheap','standard','standardCost','discountCost','imp'])assert.equal(run()[k],null);
 });
+
+test('real 23/25-hour days, minute splits, missing and repeated clocks',()=>{
+ const {sim,data,c,solar}=balanceModel();
+ const spring='2026-03-27', autumn='2026-10-25';
+ data.clocks={
+   [spring]:Array.from({length:92},(_,i)=>15*(i+(i>=8?4:0))),
+   [autumn]:Array.from({length:100},(_,i)=>15*(i-(i>=8?4:0)))
+ };
+ data.tariff_windows={[spring]:[[0,420]],[autumn]:[[90,120]]};
+ data.pv[spring]=0; data.pv[autumn]=0;
+ c.noon_load=0;c.load=37.8;
+ const march=sim(2,1),oct=sim(9,1);
+ assert.equal(march.detail[26].length,92);
+ assert.equal(oct.detail[24].length,100);
+ assert.equal(solar(9,24).filter(x=>x.minute===90).length,2);
+ assert.ok(Math.abs(march.ds[26].imp-(37.8-2.7))<1e-7);
+ assert.ok(Math.abs(oct.ds[24].imp-(37.8+2.7))<1e-7);
+ assert.ok(Math.abs(oct.ds[24].cheap-2.7)<1e-7);
+ data.tariff_windows[spring]=[[1377,1382]];
+ const split=sim(2,1).ds[26];
+ assert.ok(Math.abs(split.cheap-(3*2.7+2*.7)/60)<1e-8);
+ assert.ok(Math.abs(split.buy-(split.cheap*.53+(split.imp-split.cheap)*.64))<1e-7);
+});
+
+test('non-quarter boundaries preserve energy with storage, morning planning and measured replay',()=>{
+ const {sim,data,compareMonth,configureMorning}=balanceModel();
+ data.tariff_windows={'2026-11-01':[[1397,1440]]};
+ configureMorning({enabled:true});
+ for(const s of [0,4,5,6,7,8,9]){
+   const a=sim(10,s);
+   assert.ok(Math.abs(a.pv+a.out+a.imp-a.load-a.charge-a.exp)<1e-6);
+ }
+ for(let d=1;d<=30;d++)data.grid['2026-11-'+String(d).padStart(2,'0')]={
+   hours:24,flows:Array.from({length:24},(_,h)=>[h,0,2,0,0,1]),
+   hourly_cheap:Array.from({length:24},(_,h)=>h===23?1.9:0)};
+ const x=compareMonth(10).current;
+ assert.ok(Math.abs(x.buy-(57*.53+(1440-57)*.64))<1e-6);
+ assert.equal(x.imp,1440);
+});
