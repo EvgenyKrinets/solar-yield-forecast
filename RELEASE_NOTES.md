@@ -1,6 +1,8 @@
-## Solar Yield Forecast 1.16.0
+## Solar Yield Forecast 1.16.1
 
 ### Русский
+
+В 1.16.1 раскрытие почасовой таблицы больше не пересоздаёт график при неизменной ширине. Проверки WebKit, HACS и сравнение расписания с Sungrow Energy Manager 4.2.1 теперь обязательны перед публикацией.
 
 В **Настроить → Цены и расписание скидки** задайте местное время с точностью до минуты, например 23:17–07:43. Оставьте секунды нулевыми. Отметьте дни начала интервала. Первая минута включена, время окончания исключено. Равные границы или пустой список дней отключают новые интервалы.
 
@@ -13,6 +15,8 @@
 
 ### English
 
+In 1.16.1, expanding the hourly table keeps the chart in place when the width stays the same. WebKit, HACS and schedule comparison with Sungrow Energy Manager 4.2.1 must pass before publication.
+
 In **Configure → Prices and discount schedule**, enter local times such as 23:17–07:43 with zero seconds. Select starting weekdays. Start is inclusive and end exclusive. Equal times or an empty selection disable new windows.
 
 - Prices apply from the first of the consumption month. Schedules can start on a separate date, defaulting to the first of that month. Save prices or schedules independently. New rules apply at midnight by default. Enable **Finish the previous night** if the contract preserves a window already in progress.
@@ -23,6 +27,8 @@ In **Configure → Prices and discount schedule**, enter local times such as 23:
 Update through HACS, restart Home Assistant and refresh the page. Keep the existing entry. Legacy hours 23 and 7 still mean 23:00 and 07:00. Replace the card file too if installed manually.
 
 ### עברית
+
+בגרסה 1.16.1 פתיחת הטבלה השעתית שומרת על הגרף כשהרוחב אינו משתנה. לפני פרסום נדרשות בדיקות WebKit ו־HACS והשוואת לוח הזמנים עם Sungrow Energy Manager 4.2.1.
 
 בהגדרות התעריפים הגדירו שעות מקומיות בדיוק של דקה, למשל 23:17–07:43, עם אפס שניות. סמנו את ימי ההתחלה. שעת ההתחלה כלולה ושעת הסיום אינה כלולה. שעות זהות או רשימה ריקה מבטלות חלונות חדשים.
 

@@ -66,10 +66,19 @@ async function forecast({ page, card, device }, lang) {
   assert.equal(await svg.locator('[data-series="forecast"]').count(), 1);
   const hourly = card.locator('.hourly-comparison');
   assert.equal(await hourly.locator('summary').innerText(), languages[lang].hourly);
+  const beforeDetails = await svg.elementHandle();
+  const oldHeight = await card.evaluate(el => el.clientHeight);
   await hourly.locator('summary').tap();
   const rows = hourly.locator('tbody tr');
   await rows.first().waitFor();
   assert.equal(await rows.count(), 24);
+  // Let ResizeObserver run after the table opens, then verify the same SVG survived.
+  await card.evaluate(async () => {
+    for (let i = 0; i < 3; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+  assert.ok(await card.evaluate(el => el.clientHeight) > oldHeight);
+  assert.ok(await beforeDetails.evaluate(el => el.isConnected), 'height change replaced the chart');
+  await beforeDetails.dispose();
   assert.deepEqual(await rows.first().locator('td').allTextContents(), ['4.00', '-1.00']);
   assert.deepEqual(await rows.last().locator('td').allTextContents(), ['—', '—']);
   await fits(root);

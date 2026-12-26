@@ -1,5 +1,6 @@
 name: Validate integration
 on:
+  workflow_call:
   push:
   pull_request:
 jobs:
@@ -45,7 +46,7 @@ jobs:
       - run: npx playwright install --with-deps webkit
       - run: node --test tests/browser-webkit.cjs
   tariffs:
-    name: Solar tariff calendar vs SEM 4.2.0
+    name: Solar tariff calendar vs SEM 4.2.1
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -56,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: EvgenyKrinets/sungrow-grid-pid
-          ref: ef443ec4e87c49e70bc9604cba31b22fd4d0ceae
+          ref: e2d8b9423f3d046d205cd987e7b13053cbbb36b1
           path: sem
           persist-credentials: false
       - uses: actions/setup-python@v5

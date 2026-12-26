@@ -228,8 +228,10 @@ function solarIcon(name){
 class SolarComparisonCard extends HTMLElement {
   connectedCallback() {
     this._resizeObserver = new ResizeObserver(([entry]) => {
-      // The balance panel hides the card. Keep its last chart until it is measurable again.
-      if (entry.contentRect.width > 0) this._render();
+      // Expanding details changes height only. Replacing the SVG then would
+      // detach active touches and tooltips. A hidden card has no usable width.
+      if (entry.contentRect.width > 0 &&
+          Math.round(this.getBoundingClientRect().width) !== this._renderedWidth) this._render();
     });
     this._resizeObserver.observe(this);
   }
@@ -452,6 +454,7 @@ class SolarComparisonCard extends HTMLElement {
   }
   _render(){
     if(!this._root||!this._hass||this._touching)return;
+    this._renderedWidth=Math.round(this.getBoundingClientRect().width);
     const todayForecast=this._hass.states[this.config.day_forecast_entity];
     const diagnostics=this._hass.states[this.config.diagnostic_entity]?.attributes;
     const weatherDetails=todayForecast?.attributes?.weather_status?todayForecast.attributes:diagnostics;
@@ -802,7 +805,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-16-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-16-1';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -904,7 +907,7 @@ class SolarYieldForecastPanel extends HTMLElement {
     status.textContent='…';
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.16.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.16.1'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');

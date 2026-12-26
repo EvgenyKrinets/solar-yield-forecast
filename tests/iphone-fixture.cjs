@@ -80,6 +80,13 @@ async function mount(browser, language, landscape, run) {
     }, { language, date });
     const card = panel.locator('solar-comparison-card');
     await card.locator('.original-line').first().waitFor({ state: 'attached' });
+    // Initial layout, including font metrics and the first ResizeObserver callback,
+    // must complete before interacting with the chart on a cold browser.
+    await card.evaluate(async el => {
+      await document.fonts.ready;
+      for (let i = 0; i < 2; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+      if (el.clientWidth <= 0) throw Error('Forecast card is not measurable');
+    });
     await run({ page, panel, card, device });
     if (errors.length) throw Error(errors.join('\n'));
   } finally {

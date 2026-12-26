@@ -5,28 +5,21 @@ on:
     branches: [main]
     paths: [custom_components/solar_yield_forecast/manifest.json]
 permissions:
-  contents: write
+  contents: read
 jobs:
+  validate:
+    uses: ./.github/workflows/validate.yml
   release:
+    needs: validate
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: pip install pytest
-      - run: python -m pytest -q tests
-      - run: node --test tests/test_card.cjs
-      - run: npm install --no-save playwright@1.58.2
-      - run: npx playwright install --with-deps chromium
-      - run: node tests/browser.cjs
-      - run: python -m compileall -q custom_components
       - name: Package and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(python -c "import json; print(json.load(open('custom_components/solar_yield_forecast/manifest.json'))['version'])")
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Solar Yield Forecast $VERSION" --notes-file RELEASE_NOTES.md
