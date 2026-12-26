@@ -1,0 +1,260 @@
+const assert = require('node:assert/strict');
+const { test, before, after } = require('node:test');
+const { webkit } = require('playwright');
+const { mount, date } = require('./iphone-fixture.cjs');
+
+let browser;
+before(async () => {
+  browser = await webkit.launch({ headless: true });
+  console.log('WebKit', browser.version(), '· iPhone 14 emulation · mocked HA');
+});
+after(async () => { await browser?.close(); });
+
+const languages = {
+  ru: { dir: 'ltr', hourly: 'Отклонения по часам', overview: 'Обзор', month: 'Месяц', more: 'Ещё', bill: 'Сверка со счётом' },
+  en: { dir: 'ltr', hourly: 'Hourly deviations', overview: 'Overview', month: 'Month', more: 'More', bill: 'Bill comparison' },
+  he: { dir: 'rtl', hourly: 'סטיות לפי שעה', overview: 'סקירה', month: 'חודש', more: 'עוד', bill: 'השוואה לחשבון' },
+};
+
+async function fits(locator) {
+  const excess = await locator.evaluate(el => el.scrollWidth - el.clientWidth);
+  assert.ok(excess <= 1, locator + ' horizontal overflow: ' + excess + 'px');
+}
+
+async function target(locator) {
+  const box = await locator.boundingBox();
+  assert.ok(box && box.width >= 44 && box.height >= 44, locator + ' ' + JSON.stringify(box));
+}
+
+async function checkLanguage(root, lang) {
+  assert.equal(await root.getAttribute('lang'), lang);
+  assert.equal(await root.evaluate(el => getComputedStyle(el).direction), languages[lang].dir);
+  await fits(root);
+}
+
+async function forecast({ page, card, device }, lang) {
+  const root = card.locator('ha-card');
+  const svg = card.locator('.chart-wrap > svg');
+  assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]),
+    [device.viewport.width, device.viewport.height, device.deviceScaleFactor]);
+  await checkLanguage(root, lang);
+  assert.equal(await svg.evaluate(el => getComputedStyle(el).direction), 'ltr');
+  const lines = await svg.locator('.series-line').evaluateAll(paths =>
+    paths.map(path => [path.dataset.series, path.getTotalLength() > 100 && !/NaN|Infinity/.test(path.getAttribute('d'))]));
+  assert.deepEqual(lines, [['yesterday', true], ['today', true], ['forecast', true]]);
+  await svg.scrollIntoViewIfNeeded();
+  const box = await svg.boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= device.viewport.width);
+  // Synthetic pointer events test the tooltip independently of tap/leave ordering.
+  await svg.dispatchEvent('pointerdown', { pointerType: 'touch', clientX: box.x + box.width * 0.4, clientY: box.y + 100 });
+  const tip = card.locator('.chart-tooltip');
+  await tip.waitFor();
+  const time = await tip.locator('b').innerText();
+  const values = await tip.innerText();
+  for (const value of ['3.00', '4.00', '5.00', '6.00', '1.000']) assert.ok(values.includes(value), values);
+  if (lang !== 'ru') assert.doesNotMatch(values, /[А-Яа-яЁё]/);
+  await svg.dispatchEvent('pointermove', { pointerType: 'touch', clientX: box.x + box.width * 0.5, clientY: box.y + 100 });
+  assert.notEqual(await tip.locator('b').innerText(), time);
+  await svg.dispatchEvent('pointerleave', { pointerType: 'touch' });
+  await tip.waitFor({ state: 'hidden' });
+
+  const toggle = card.locator('[data-toggle="2"]');
+  await target(toggle);
+  await toggle.tap();
+  assert.equal(await svg.locator('[data-series="forecast"]').count(), 0);
+  await toggle.tap();
+  assert.equal(await svg.locator('[data-series="forecast"]').count(), 1);
+  const hourly = card.locator('.hourly-comparison');
+  assert.equal(await hourly.locator('summary').innerText(), languages[lang].hourly);
+  await hourly.locator('summary').tap();
+  const rows = hourly.locator('tbody tr');
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 24);
+  assert.deepEqual(await rows.first().locator('td').allTextContents(), ['4.00', '-1.00']);
+  assert.deepEqual(await rows.last().locator('td').allTextContents(), ['—', '—']);
+  await fits(root);
+  await fits(page.locator('html'));
+
+  for (const [period, count] of [['month', 31], ['week', 7]]) {
+    const button = card.locator('[data-period="' + period + '"]');
+    await button.tap();
+    assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    assert.equal(await card.locator('.chart-wrap [data-date]').count(), count);
+    await fits(root);
+  }
+  const day = card.locator('.chart-wrap [data-date="' + date + '"]');
+  await target(day);
+  await day.tap();
+  await svg.waitFor();
+  assert.equal(await card.locator('[data-period="day"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await card.locator('.date-nav input').inputValue(), date);
+}
+
+for (const lang of Object.keys(languages)) {
+  test(lang + ' · chart, tooltip, hourly table and drill-down', () =>
+    mount(browser, lang, false, app => forecast(app, lang)));
+}
+
+// Software-generated touches exercise the handlers. OS gesture arbitration needs a real phone.
+async function gestures({ card }) {
+  const wrap = card.locator('.chart-wrap');
+  const svg = wrap.locator(':scope > svg');
+  await wrap.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const box = await wrap.boundingBox();
+  const send = (type, ...offsets) => wrap.dispatchEvent(type, {
+    touches: offsets.map((offset, i) => ({
+      identifier: i + 1, clientX: box.x + box.width / 2 + offset, clientY: box.y + box.height / 2,
+    })),
+  });
+  const view = () => card.evaluate(el => [...el._view]);
+  const action = () => wrap.evaluate(el => getComputedStyle(el).touchAction);
+  assert.equal(await action(), 'pan-y');
+  const initial = await svg.locator('[data-series="today"]').getAttribute('d');
+  const original = await svg.elementHandle();
+  await send('touchstart', -40);
+  await send('touchstart', -40, 40);
+  await send('touchmove', -80, 80);
+  assert.equal(await original.evaluate(el => el.isConnected), true);
+  assert.notEqual(await svg.locator('[data-series="today"]').getAttribute('d'), initial);
+  const zoomed = await view();
+  assert.ok(Math.abs(zoomed[1] - zoomed[0] - 12) < 0.01);
+  assert.equal(await action(), 'none');
+  await send('touchend', -80);
+  await send('touchmove', -80);
+  assert.deepEqual(await view(), zoomed, 'lifting one finger must not jump');
+  await send('touchmove', -40);
+  const panned = await view();
+  assert.ok(panned[0] < zoomed[0] && panned[0] >= 0 && panned[1] <= 24);
+  assert.ok(Math.abs(panned[1] - panned[0] - 12) < 0.01);
+  await send('touchend');
+  await send('touchstart', 0);
+  await send('touchcancel');
+  await send('touchmove', 40);
+  assert.deepEqual(await view(), panned, 'cancelled gesture must not pan');
+  await card.locator('.reset').tap();
+  assert.deepEqual(await view(), [0, 24]);
+  assert.equal(await action(), 'pan-y');
+  assert.equal(await svg.locator('[data-series="today"]').getAttribute('d'), initial);
+}
+
+for (const lang of ['en', 'he']) {
+  test(lang + ' · synthetic pinch, pan, touchcancel and tap reset', () =>
+    mount(browser, lang, false, gestures));
+}
+
+async function balance({ page, panel }, lang) {
+  const labels = languages[lang];
+  const energy = panel.locator('.energy');
+  await target(energy);
+  await energy.tap();
+  const frame = panel.frameLocator('iframe');
+  const html = frame.locator('html');
+  const title = frame.locator('h1');
+  const open = frame.locator('#openNav');
+  const drawer = frame.locator('#drawer');
+  const more = frame.locator('#more');
+  assert.equal(await title.innerText(), labels.overview);
+  await checkLanguage(html, lang);
+  await fits(page.locator('html'));
+
+  const table = frame.locator('table[data-responsive]');
+  await table.waitFor();
+  assert.equal(await table.locator('tbody tr').count(), 12);
+  assert.equal(await table.locator('th').first().innerText(), labels.month);
+  const correct = await table.evaluate(el => {
+    const headings = [...el.tHead.rows[0].cells].map(th => th.textContent.trim());
+    return headings.length === 9 && [...el.tBodies[0].rows].every(row =>
+      row.cells.length === headings.length && [...row.cells].every((cell, i) =>
+        cell.dataset.label === headings[i] && getComputedStyle(cell).display === 'flex' &&
+        getComputedStyle(cell, '::before').content !== 'none'));
+  });
+  assert.ok(correct, 'every mobile value needs its own matching column label');
+  await table.locator('tbody tr').nth(8).locator('button').tap();
+  assert.equal(await frame.locator('header select').first().inputValue(), '8');
+  await target(open);
+  await open.tap();
+  await drawer.waitFor();
+  const edge = await drawer.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(a => a.finished));
+    const rect = el.getBoundingClientRect();
+    return getComputedStyle(el).direction === 'rtl' ? innerWidth - rect.right : rect.left;
+  });
+  assert.ok(Math.abs(edge) <= 1, 'drawer must align to the leading edge');
+  assert.equal(await more.getAttribute('aria-label'), labels.more);
+  await more.tap();
+  assert.equal(await more.getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  assert.ok(await drawer.isVisible());
+  await frame.locator('#toggleNav').tap();
+  await drawer.waitFor({ state: 'hidden' });
+
+  for (const index of [9, 1, 2, 3, 4, 5, 6, 7, 8, 0]) {
+    await open.tap();
+    await drawer.waitFor();
+    const item = frame.locator('button[data-page="' + index + '"]');
+    if (!await item.isVisible()) await more.tap();
+    await target(item);
+    const expected = await item.getAttribute('aria-label');
+    if (index === 9) assert.equal(expected, labels.bill);
+    await item.tap();
+    await drawer.waitFor({ state: 'hidden' });
+    assert.equal(await title.innerText(), expected);
+    assert.equal(await item.getAttribute('aria-current'), 'page');
+    assert.equal(await frame.locator('nav [aria-current="page"]').count(), 1);
+    const content = await frame.locator('main').innerText();
+    assert.doesNotMatch(content, /NaN|undefined|Infinity/);
+    if (lang !== 'ru') assert.doesNotMatch(content, /[А-Яа-яЁё]/);
+    await fits(html);
+  }
+
+  const next = lang === 'he' ? 'en' : 'he';
+  await frame.locator('header select').last().selectOption(next === 'en' ? '1' : '2');
+  assert.equal(await title.innerText(), languages[next].overview);
+  await checkLanguage(html, next);
+}
+
+async function returnToForecast({ panel, card }, lang) {
+  await panel.locator('.energy').tap();
+  await panel.frameLocator('iframe').locator('#openNav').waitFor();
+  await panel.locator('main section button.action').first().tap();
+  await card.waitFor();
+  // Give ResizeObserver and the next paint a chance to report any layout loop.
+  const sizes = await card.evaluate(async el => {
+    const frames = [];
+    for (let i = 0; i < 4; i++) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const svg = el.shadowRoot.querySelector('.chart-wrap > svg');
+      frames.push([el.clientWidth, el.clientHeight, svg.viewBox.baseVal.width]);
+    }
+    return frames;
+  });
+  assert.deepEqual(sizes[3], sizes[2], 'chart layout still changing after return');
+  assert.ok(sizes[3][0] > 0 && sizes[3][1] > 0 && sizes[3][2] > 0);
+  await checkLanguage(card.locator('ha-card'), lang);
+  await card.locator('[data-toggle="2"]').tap();
+  assert.equal(await card.locator('[data-series="forecast"]').count(), 0);
+}
+
+for (const lang of Object.keys(languages)) {
+  test(lang + ' · balance drawer, ten pages and responsive tables', () =>
+    mount(browser, lang, false, app => balance(app, lang)));
+  test(lang + ' · return to forecast without layout errors', () =>
+    mount(browser, lang, false, app => returnToForecast(app, lang)));
+}
+
+test('landscape · switching RU → HE → EN in the forecast panel', () =>
+  mount(browser, 'ru', true, async ({ page, card, panel, device }) => {
+    assert.equal(await page.evaluate(() => innerWidth), device.viewport.width);
+    for (const lang of ['ru', 'he', 'en']) {
+      await card.locator('.language-picker').selectOption(lang);
+      await checkLanguage(card.locator('ha-card'), lang);
+      assert.equal(await panel.locator('header').getAttribute('dir'), languages[lang].dir);
+      assert.equal(await card.locator('.hourly-comparison summary').innerText(), languages[lang].hourly);
+      await fits(page.locator('html'));
+    }
+    await card.locator('.expand').tap();
+    assert.equal(await card.getAttribute('expanded'), '');
+    await card.locator('.expand').tap();
+    assert.equal(await card.getAttribute('expanded'), null);
+  }));

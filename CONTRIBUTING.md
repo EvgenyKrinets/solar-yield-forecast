@@ -36,3 +36,14 @@ python -m compileall -q custom_components/solar_yield_forecast
 ```
 
 Do not commit private production history, Home Assistant storage files or household coordinates.
+
+For dashboard changes, run both browser suites with Node.js 22 from the repository root.
+
+```bash
+npm install --no-save playwright@1.58.2
+npx playwright install --with-deps chromium webkit
+node tests/browser.cjs
+node --test tests/browser-webkit.cjs
+```
+
+The WebKit suite loads the bundled card and balance page with mock Home Assistant data. It uses Playwright's iPhone 14 device profiles, taps and synthetic pointer and multi-touch events. Report physical iPhone results separately. Check Safari and Home Assistant Companion for native scrolling, pinch and pan, rotation, safe areas and returning from Energy balance in Russian, English and Hebrew.

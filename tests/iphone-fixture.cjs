@@ -1,0 +1,90 @@
+const fs = require('node:fs');
+const { devices } = require('playwright');
+
+const frontend = 'custom_components/solar_yield_forecast/frontend';
+const script = fs.readFileSync(frontend + '/solar-comparison-card.js', 'utf8');
+const panelTag = script.match(/const SOLAR_PANEL_TAG='([^']+)'/)[1];
+const origin = 'https://solar.test';
+const date = '2026-10-24';
+
+// Serve the release files unchanged. No Home Assistant server, credentials or network.
+async function mount(browser, language, landscape, run) {
+  const device = devices[landscape ? 'iPhone 14 landscape' : 'iPhone 14'];
+  const context = await browser.newContext({
+    ...device, locale: { ru: 'ru-RU', en: 'en-US', he: 'he-IL' }[language],
+    timezoneId: 'Asia/Jerusalem',
+  });
+  const errors = [];
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    page.on('pageerror', error => errors.push(String(error)));
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.href === origin + '/') {
+        return route.fulfill({ contentType: 'text/html', body:
+          '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
+          '<body style="margin:0"><' + panelTag + '></' + panelTag + '></body>' });
+      }
+      if (url.origin === origin && url.pathname === '/api/solar_yield_forecast/balance.html') {
+        return route.fulfill({ path: frontend + '/balance.html', contentType: 'text/html; charset=utf-8' });
+      }
+      errors.push('Unexpected request: ' + url);
+      return route.abort();
+    });
+    await page.clock.setFixedTime(new Date(date + 'T12:00:00Z'));
+    await page.goto(origin);
+    await page.addScriptTag({ content: script });
+    const panel = page.locator(panelTag);
+    await panel.evaluate((host, { language, date }) => {
+      // Quarter-hour midpoints in Jerusalem. Actual 4 kW, day-ahead 5 kW.
+      const start = Date.parse(date + 'T00:00:00+03:00');
+      const series = (first, count, power_w) => Array.from({ length: count }, (_, i) => ({
+        time: new Date(start + (first + i + 0.5) * 900000).toISOString(), power_w,
+      }));
+      const points = series(0, 96, 6000);
+      const profile = {
+        points, actual_points: [...series(-96, 96, 3000), ...series(0, 60, 4000)],
+        original: { kind: 'day_ahead', kwh: 120, recorded_at: '2026-10-23T18:00:00Z',
+          points: series(0, 96, 5000) },
+      };
+      const balance = {
+        year: 2026, today: date, hour: 15, latitude: 31, longitude: 35,
+        offset: [2,2,2,3,3,3,3,3,3,3,2,2], groups: [[48,30,180,32.16]],
+        options: { commissioned: '2026-09-01', cost: 100000, bat: 30000, capacity: 40,
+          usable: 36, eff: 90, wear: 0.06, limit: 10, load: 38, annual: 0, cap: 15, inverter: 25, fade: 1 },
+        rates: Array(12).fill({ price: 0.48, bonus: 0.06, fine: 0.1, day: 0.64,
+          night: 0.53, start: 23, end: 7, week1: true }),
+        grid: {}, saved: {}, observed: {}, forecast: {}, pv: { '2026-10-01': 50 },
+        targets: Array(12).fill(1141.5),
+      };
+      host.panel = { config: { entry_id: 'fixture', time_zone: 'Asia/Jerusalem' } };
+      host.hass = {
+        language, user: { id: 'test', is_admin: true },
+        connection: { sendMessagePromise: async () => [] },
+        states: {
+          'sensor.total_dc_power': { attributes: { unit_of_measurement: 'W' } },
+          'sensor.solar_yield_forecast_power_profile_today': { attributes: { points } },
+          'sensor.solar_yield_forecast_today': { attributes: {
+            daily_forecast: [{ date, kwh: 144 }], daily_actuals: { '2026-10-23': 72, [date]: 60 },
+          } },
+        },
+        callApi: async (method, path) => {
+          if (method !== 'GET') throw Error('Unexpected method ' + method);
+          if (path.startsWith('history/period/')) return [[]];
+          if (path === 'solar_yield_forecast/profile/' + date) return profile;
+          if (path === 'solar_yield_forecast/balance/fixture/current') return balance;
+          throw Error('Unexpected endpoint ' + path);
+        },
+      };
+    }, { language, date });
+    const card = panel.locator('solar-comparison-card');
+    await card.locator('.original-line').first().waitFor({ state: 'attached' });
+    await run({ page, panel, card, device });
+    if (errors.length) throw Error(errors.join('\n'));
+  } finally {
+    await context.close();
+  }
+}
+
+module.exports = { mount, date };

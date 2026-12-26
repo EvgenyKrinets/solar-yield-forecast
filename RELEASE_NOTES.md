@@ -1,21 +1,25 @@
-## 1.15.0 · Адаптивный интерфейс / Responsive dashboard / ממשק מותאם למסך
+## 1.15.1 · Возврат к прогнозу / Back to forecast / חזרה לתחזית
 
 ### Русский
 
-- В **Solar Forecast → Энергобаланс** нажмите кнопку рядом с логотипом, чтобы свернуть боковое меню. На телефоне откройте меню кнопкой в верхней панели. Если высоты экрана не хватает, остальные разделы доступны через **Ещё**.
-- На узком экране таблицы показывают подписи рядом со значениями. Если столбцы графика слишком узкие для касания, выберите строку с нужной датой для детализации.
-- Обновлены SVG-иконки, контраст и фокус клавиатуры. Esc закрывает сначала «Ещё», затем боковую панель.
+В WebKit при возврате из **Энергобаланса** к прогнозу могла возникать ошибка `ResizeObserver`. Теперь скрытая карточка пропускает перерисовку при нулевой ширине. Когда карточка снова видна, график подстраивается под доступное место.
 
-**Обновление через HACS.** Установите 1.15.0, перезапустите Home Assistant и обновите страницу. Существующая запись интеграции, настройки, история и расчёты сохраняются. При ручной установке карточки замените файл solar-comparison-card.js.
+Добавлены 12 тестов Playwright WebKit с эмуляцией iPhone 14. Они проверяют графики, жесты, меню, таблицы и переключение языков, включая отображение справа налево на иврите. На физическом iPhone эта версия пока не проверялась.
+
+Обновите интеграцию до **1.15.1** через HACS, перезапустите Home Assistant и обновите страницу. Если карточка установлена вручную, замените `solar-comparison-card.js`. Настройки, история и расчёты сохраняются.
 
 ### English
 
-In **Solar Forecast → Energy balance**, use the button next to the logo to collapse the sidebar. On phones, open the menu in the top bar. **More** shows sections that do not fit. Narrow tables pair each value with its heading. Select a date row to drill down when chart columns would be too narrow. SVG icons, keyboard focus and contrast have been updated. Escape closes More first, then the drawer.
+Returning from **Energy balance** to the forecast could trigger a `ResizeObserver` error in WebKit. The card now skips redraws while hidden at zero width and fits the chart to the available space when it becomes visible again.
 
-Update to 1.15.0 in HACS, restart Home Assistant and refresh the page. Keep your existing integration entry. Settings, history and calculations are unchanged. For a manual card installation, replace solar-comparison-card.js.
+Twelve new Playwright WebKit tests use iPhone 14 emulation to cover charts, gestures, menus, tables and language switching, including right-to-left Hebrew. This release has yet to be tested on a physical iPhone.
+
+Update to **1.15.1** in HACS, restart Home Assistant and refresh the page. If you installed the card manually, replace `solar-comparison-card.js`. Settings, history and calculations are unchanged.
 
 ### עברית
 
-במסך **מאזן אנרגיה** אפשר לכווץ את התפריט הצדדי בלחיצה על הכפתור שליד הסמל. בטלפון פותחים את התפריט מהסרגל העליון. אם אין מספיק מקום, שאר הסעיפים נמצאים תחת **עוד**. במסך צר הכותרת מופיעה לצד כל ערך בטבלה. כשהעמודות צרות מדי, לוחצים על שורת התאריך כדי לראות פירוט. שופרו הסמלים, הניגודיות והניווט במקלדת. מקש Esc סוגר תחילה את התפריט הנוסף ואחר כך את התפריט הצדדי.
+בחזרה ממסך **מאזן אנרגיה** לתחזית עלולה הייתה להופיע שגיאת `ResizeObserver` בדפדפנים המבוססים על WebKit. כעת הכרטיס מדלג על ציור הגרף כשהכרטיס מוסתר ורוחבו אפס. כשהכרטיס מוצג שוב, הגרף מותאם לרוחב הזמין.
 
-עדכנו לגרסה 1.15.0 דרך HACS, הפעילו מחדש את Home Assistant ורעננו את הדף. אין צורך להגדיר מחדש את האינטגרציה. ההגדרות, ההיסטוריה והחישובים נשמרים. בהתקנה ידנית של הכרטיס החליפו את הקובץ solar-comparison-card.js.
+נוספו 12 בדיקות אוטומטיות של Playwright ב־WebKit עם הדמיה של iPhone 14. הן בודקות גרפים, מחוות מגע, תפריטים, טבלאות ומעבר בין שפות, כולל תצוגה מימין לשמאל בעברית. הגרסה טרם נבדקה במכשיר iPhone פיזי.
+
+עדכנו לגרסה **1.15.1** דרך HACS, הפעילו מחדש את Home Assistant ורעננו את הדף. אם התקנתם את הכרטיס ידנית, החליפו את הקובץ `solar-comparison-card.js`. ההגדרות, ההיסטוריה והחישובים נשארים ללא שינוי.
