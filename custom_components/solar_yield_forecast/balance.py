@@ -1,8 +1,8 @@
 """Read-only energy balance. No dependency on the forecast store or its schema."""
 
 from datetime import datetime, timedelta, timezone
-from .import_archive import allocate, changes, read_detail
-from .tariff import RATES, calendar_for, compare_sem, day_windows, off_peak, rates_at
+from .import_archive import allocation, changes, read_detail
+from .tariff import RATES, calendar_for, compare_snapshot, day_windows, off_peak, rates_at, sem_schedule
 
 from .climate import climate_for
 from .seasonal import seasonal_report
@@ -55,7 +55,7 @@ def hourly_changes(rows):
     return changes(rows, 3600)
 
 
-def aggregate(rows, options, tz, first, stop, detail=None):
+def aggregate(rows, options, tz, first, stop, detail=None, readings=None):
     keys = (*METERS, "pv_meter")
     changes = {key: hourly_changes(rows.get(options.get(key), [])) for key in keys}
     result = {}
@@ -64,12 +64,12 @@ def aggregate(rows, options, tz, first, stop, detail=None):
     for stamp in range(int(first.timestamp()), int(stop.timestamp()), 3600):
         local = datetime.fromtimestamp(stamp, tz)
         day = local.date().isoformat()
-        rec = result.setdefault(day, dict(hours=0, cheap=0, **dict.fromkeys(keys, 0)))
+        rec = result.setdefault(day, dict(hours=0, cheap=0, estimated_kwh=0, **dict.fromkeys(keys, 0)))
         rec["hours"] += 1
         # Preserve direction and tariff boundaries. DST hours stay in UTC order.
         if all(stamp in changes[k] for k in METERS):
             rec.setdefault("flows", []).append([
-                local.hour, *(round(changes[k][stamp], 6) for k in keys
+                local.hour, *(changes[k][stamp] if k == "grid_import" else round(changes[k][stamp], 6) for k in keys
                               if k != "pv_meter"),
                 changes["pv_meter"].get(stamp),
             ])
@@ -79,12 +79,15 @@ def aggregate(rows, options, tz, first, stop, detail=None):
             else:
                 rec[key] += series[stamp]
         if rec["grid_import"] is None:
-            rec["cheap"] = None
+            rec["cheap"] = rec["estimated_kwh"] = None
         else:
             if day not in spans:
                 spans[day] = day_windows(options, local.date())
-            cheap, quality = allocate(stamp, changes["grid_import"][stamp],
-                                      local.hour * 60 + local.minute, spans[day], detail)
+            cheap, quality, estimated = allocation(
+                stamp, changes["grid_import"][stamp], local.hour * 60 + local.minute,
+                spans[day], detail, readings,
+            )
+            rec["estimated_kwh"] += estimated
             rec["cheap"] += cheap
             if quality != "hour":
                 rec[quality] = rec.get(quality, 0) + 1
@@ -124,6 +127,8 @@ async def report(coordinator, year):
             sensor = options.get("grid_import")
             archive = getattr(coordinator, "import_archive", None)
             saved_detail = archive.hours if archive and archive.sensor == sensor else {}
+            samples = getattr(coordinator, "tariff_samples", None)
+            readings = dict(samples.readings.get(sensor, {})) if samples else {}
 
             def read():
                 rows = statistics_during_period(
@@ -146,7 +151,7 @@ async def report(coordinator, year):
                     except Exception:
                         import logging
                         logging.getLogger(__name__).warning("Using archived or hourly imports", exc_info=True)
-                return aggregate(rows, options, tz, first, stop, detail)
+                return aggregate(rows, options, tz, first, stop, detail, readings)
 
             grid = await get_instance(coordinator.hass).async_add_executor_job(read)
         except Exception:
@@ -174,16 +179,20 @@ async def report(coordinator, year):
             )
             if snapshot:
                 saved[k] = snapshot.get("kwh")
-    calendar, clocks = calendar_for(year, tz, options)
+    timeline = {}
+    calendar, clocks = calendar_for(year, tz, options, timeline)
     midnight = datetime.combine(now.date(), datetime.min.time(), tz)
     completed = int((now.replace(minute=0, second=0, microsecond=0).timestamp()
                      - midnight.timestamp()) // 900)
+    sem_status, sem = sem_schedule(getattr(coordinator, "hass", None), tz)
     return dict(
         year=year,
         tariff_windows=calendar,
         clocks=clocks,
+        timeline=timeline,
         completed_quarters=completed,
-        sem_check=compare_sem(getattr(coordinator, "hass", None), tz, options, now.date()),
+        sem_check=compare_snapshot(sem_status, sem, options, now.date()),
+        sem_schedule=sem,
         site_zone=str(tz),
         today=now.date().isoformat(),
         climate=await climate_for(coordinator, now.date()),
@@ -192,7 +201,7 @@ async def report(coordinator, year):
             day:[point["power_w"]/1000 for point in points]
             for day,points in data.get("power_profiles_by_date",{}).items()
             if day.startswith(prefix) and day>=now.date().isoformat()
-            and not coordinator.weather_error and len(points) in (92, 96, 100)
+            and not coordinator.weather_error and len(points) == (len(clocks[day]) if day in clocks else 96)
         },
         day_offsets={
             (first+timedelta(days=i)).date().isoformat():

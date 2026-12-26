@@ -300,7 +300,7 @@
           "week4": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
           "week5": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
           "week6": "Start a discount on this day. With 23:00–07:00, Thursday covers Friday morning until 07:00. Sunday morning depends on Saturday.",
-          "schedule_effective": "Optional local date. Leave blank to use the first day of the price month.",
+          "schedule_effective": "The form suggests today at the site. Check the date before saving. A blank date uses the first day of the price month.",
           "schedule_only": "Keep price history unchanged. The date above sets when the schedule starts.",
           "copy_sem": "Replace the time and weekday fields below with the current Sungrow settings on save. No device commands.",
           "carry": "At a change of schedule, keep the previous overnight window until its original end. Off uses the new rules from midnight. Prices always follow consumption date.",

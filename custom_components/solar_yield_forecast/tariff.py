@@ -4,6 +4,8 @@ from datetime import date, datetime, time, timedelta
 from math import isfinite
 
 
+# Numeric hours in older installations are still valid with zero minute fields.
+TARIFF_SCHEMA = 2
 RATES = dict(
     night=0.53, day=0.64, price=0.48, bonus=0.06, fine=0.10,
     start=23, end=7, start_minute=0, end_minute=0, carry=False,
@@ -58,7 +60,7 @@ def save_rates(options, values, sem=None):
         if only or row.get("copy_sem"):
             raise ValueError("Incompatible save options")
         prices = {k: row[k] for k in RATES if k not in SCHEDULE}
-        return {"rates": {**options.get("rates", {}), month: prices},
+        return {"tariff_schema": TARIFF_SCHEMA, "rates": {**options.get("rates", {}), month: prices},
                 "schedules": schedule_history(options)}
     if row.pop("copy_sem", False):
         if not sem:
@@ -71,7 +73,7 @@ def save_rates(options, values, sem=None):
     prices = dict(options.get("rates", {}))
     if not only:
         prices[month] = row
-    return {"rates": prices,
+    return {"tariff_schema": TARIFF_SCHEMA, "rates": prices,
             "schedules": {**schedule_history(options), effective: schedule}}
 
 
@@ -103,7 +105,7 @@ def off_peak(local, rates, previous=None):
     return any(a <= now < b for a, b in windows(local.date(), rates, previous))
 
 
-def calendar_for(year, tz, options):
+def calendar_for(year, tz, options, timeline=None):
     """Send only transition-day clock maps. All other days use the identity map."""
     day = date(year, 1, 1)
     calendar, clocks = {}, {}
@@ -113,9 +115,15 @@ def calendar_for(year, tz, options):
         first = int(datetime.combine(day, time.min, tz).timestamp())
         day += timedelta(days=1)
         stop = int(datetime.combine(day, time.min, tz).timestamp())
+        if timeline is not None:
+            # Index i always covers [start_utc + i*900, start_utc + (i+1)*900).
+            timeline[key] = {"start_utc": first, "end_utc": stop,
+                             "offset_minutes": int(datetime.fromtimestamp(first, tz).utcoffset().total_seconds() / 60)}
         if stop - first != 86400:
-            clocks[key] = [dt.hour * 60 + dt.minute for dt in
-                           (datetime.fromtimestamp(t, tz) for t in range(first, stop, 900))]
+            quarters = [datetime.fromtimestamp(t, tz) for t in range(first, stop, 900)]
+            clocks[key] = [dt.hour * 60 + dt.minute for dt in quarters]
+            if timeline is not None:
+                timeline[key]["offsets"] = [int(dt.utcoffset().total_seconds() / 60) for dt in quarters]
     return calendar, clocks
 
 
@@ -144,12 +152,16 @@ def sem_schedule(hass, tz):
             return "unavailable", None
         return "ok", {"start": start.isoformat(), "end": end.isoformat(),
                       **{f"week{i}": (i or 7) in days for i in range(7)}}
-    except (KeyError, AttributeError, TypeError, ValueError):
+    except (KeyError, AttributeError, TypeError, ValueError, RuntimeError):
         return "unavailable", None
 
 
 def compare_sem(hass, tz, options, today):
-    status, sem = sem_schedule(hass, tz)
+    return compare_snapshot(*sem_schedule(hass, tz), options, today)
+
+
+def compare_snapshot(status, sem, options, today):
+    """Compare the same validated read-only schedule that the UI displays."""
     if not sem:
         return status
     r = rates_at(options, today.isoformat())

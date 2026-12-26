@@ -185,10 +185,20 @@ function splitSlot(key,minute,length,r,emit){
   }
   emit((stop-cursor)/60,rate(cursor/60,wd,r));
 }
+function physicalSlot(key,i){
+  const day=data.timeline?.[key];
+  if(!day||i<0||day.start_utc+(i+1)*900>day.end_utc)return null;
+  const start=day.start_utc+i*900;
+  return {start,end:start+900,offset:day.offsets?.[i]??day.offset_minutes};
+}
 function clockLabels(key){
   const clocks=data.clocks?.[key]||arr(96,i=>i*15);
-  return clocks.map((v,i)=>hhmm(v)+(clocks.indexOf(v)!==clocks.lastIndexOf(v)?
-    (clocks.indexOf(v)===i?' (1)':' (2)'):''));
+  return clocks.map((v,i)=>{
+    if(clocks.indexOf(v)===clocks.lastIndexOf(v))return hhmm(v);
+    const offset=physicalSlot(key,i)?.offset;
+    return hhmm(v)+(Number.isFinite(offset)?' UTC'+(offset>=0?'+':'−')+hhmm(Math.abs(offset)):
+      (clocks.indexOf(v)===i?' (1)':' (2)'));
+  });
 }
 const remaining=day=>day.slice(data.completed_quarters??data.hour*4);
 let cache = {};
@@ -271,9 +281,13 @@ function total(rows) {
 
 // ISO dates are local calendar labels. UTC arithmetic avoids DST off-by-one errors.
 const validDate=x=>typeof x==='string'&&/^20\d\d-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+function estimatedVolume(items){
+  if(items.some(v=>(v?.estimated_hour||v?.estimated_5m)&&!Number.isFinite(v.estimated_kwh)))return null;
+  return sum(items,v=>v?.estimated_kwh??0);
+}
 function invoicePeriod(from,to,years){
   if(!validDate(from)||!validDate(to)||from>to||to>=data.today||from<launch)return null;
-  const rows=[];
+  const rows=[], readings=[];
   for(let stamp=Date.parse(from);stamp<=Date.parse(to);stamp+=86400000){
     const date=new Date(stamp),key=date.toISOString().slice(0,10),y=date.getUTCFullYear(),m=date.getUTCMonth();
     const source=years[y];
@@ -286,6 +300,7 @@ function invoicePeriod(from,to,years){
     }
     row.to=key;
     row.days++;
+    readings.push(v);
     row.estimates=(row.estimates||0)+(v.estimated_hour||0)+(v.estimated_5m||0);
     row.norm=source.targets[m]*row.days/new Date(Date.UTC(y,m+1,0)).getUTCDate();
     if(Number.isFinite(v.grid_export))row.exp+=v.grid_export;
@@ -314,6 +329,7 @@ function invoicePeriod(from,to,years){
     result[k]=rows.every(r=>Number.isFinite(r[k]))?sum(rows,r=>r[k]):null;
   }
   result.estimates=sum(rows,v=>v.estimates);
+  result.estimated_kwh=result.buy===null?null:estimatedVolume(readings);
   result.payout=result.sale;
   result.net=result.payout===null||result.buy===null?null:result.payout-result.buy;
   return result;
@@ -378,12 +394,14 @@ function measuredHours(m) {
   const hours=[];
   for (let d=0;d<days(m);d++) {
     const rec=data.grid[iso(m,d)];
-    if (!rec?.flows?.length || rec.flows.length!==rec.hours) return null;
+    if (!rec?.flows?.length || rec.flows.length!==rec.hours || rec.cheap===null) return null;
+    if (rec.hourly_cheap!==undefined && rec.hourly_cheap?.length!==rec.hours) return null;
     for(const [index,[h,exp,imp,charge,out,production]] of rec.flows.entries()) {
       const surplus=exp-imp+charge-out;
       const load=Number.isFinite(production)?cl(production-surplus):Math.max(household(h),-surplus);
       // Report original measured costs. Alternate dispatch uses the hour's mean power.
       const measured=rec.hourly_cheap?.[index];
+      if(rec.hourly_cheap!==undefined&&(!Number.isFinite(measured)||measured<0||measured>imp+1e-6))return null;
       splitSlot(iso(m,d),h*60,60,data.rates[m],(dt,discount)=>{
         hours.push({d,h,dt,discount,exp:exp*dt,imp:imp*dt,charge:charge*dt,out:out*dt,
                     cheap:Number.isFinite(measured)?measured*dt:(discount?imp*dt:0),
@@ -815,7 +833,7 @@ function monthData(m) {
       const day = iso(m, d),
         grid = data.grid[day] || {},
         active = day >= launch,
-        elapsed = active && day <= data.today;
+        elapsed = active && (day < data.today || (day === data.today && (data.completed_quarters ?? data.hour * 4) > 0));
       return {
         day,
         active,
@@ -957,7 +975,7 @@ function saveBill(){
   port.postMessage({save:[invoice,...savedBills.filter(b=>isSupplier(b)!==isSupplier(invoice)||b.from!==invoice.from||b.to!==invoice.to)]});
 }
 function invoiceView(){
-  const field=(k,label,date=false)=>'<label>'+t(label)+'<input id="inv-'+k+'" onchange="calculateBill()" type="'+(date?'date':'text')+'" '+
+  const field=(k,label,date=false)=>'<label>'+t(label)+'<input id="inv-'+k+'" oninput="calculateBill()" type="'+(date?'date':'text')+'" '+
     (date?'min="'+launch+'" max="'+yesterday+'"':'inputmode="decimal"')+' value="'+((date?validDate(invoice[k]):numericBill(invoice[k]))?invoice[k]:'')+'"></label>';
   const supplier=isSupplier(invoice);
   return '<div class="tools bill-tabs">'+
@@ -979,9 +997,10 @@ function invoiceView(){
     '<div id="results" aria-live="polite"></div>'+panel('Сохранено в этом браузере|Saved in this browser|נשמר בדפדפן זה',
     '<p>'+t('Сохраняются даты и введённые суммы. При открытии данные счётчиков пересчитываются.|Dates and entries are stored. Reopening recalculates meter data.|התאריכים והערכים נשמרים. בפתיחה נתוני המונים מחושבים מחדש.')+'</p><div id="history">'+historyView()+'</div>');
 }
-function estimateNote(count){
+function estimateNote(count,volume,imported){
+  const share=Number.isFinite(volume)&&imported>0?' ('+pct(volume/imported)+')':'';
   return count?note(t('Часов с оценочной разбивкой по тарифам|Hours with estimated tariff split|שעות עם חלוקה משוערת לתעריפים')+
-    ' · '+count+'. '+t('Внутри неполного интервала импорт распределён по времени. Общий объём сохранён.|Partial intervals use time weighting. Total imports are unchanged.|החלוקה בתוך מרווח חלקי נעשית לפי משך הזמן. סך היבוא נשמר.')):'';
+    ' · '+count+(Number.isFinite(volume)?' · '+N(volume,4)+' '+u()+share:'')+'. '+t('Внутри неполного интервала импорт распределён по времени. Общий объём сохранён.|Partial intervals use time weighting. Total imports are unchanged.|החלוקה בתוך מרווח חלקי נעשית לפי משך הזמן. סך היבוא נשמר.')):'';
 }
 function semNote(){
   const warnings={
@@ -992,7 +1011,17 @@ function semNote(){
     unavailable:'Проверьте доступность SEM и нулевые секунды в расписании.|Check SEM availability and zero seconds.|בדקו ש־SEM זמין ושערך השניות הוא אפס.',
     match:'Часы, дни и часовой пояс SEM совпадают на сегодня.|SEM times, days and time zone match today.|השעות, הימים ואזור הזמן של SEM תואמים היום.'
   };
-  return warnings[data.sem_check]&&(P===8||data.sem_check!=='match')?note(t(warnings[data.sem_check])):'';
+  if(!warnings[data.sem_check]||(P!==8&&data.sem_check==='match'))return '';
+  const sem=data.sem_schedule;
+  let summary='';
+  if(P===8&&sem){
+    const days=arr(7,i=>new Date(2023,0,1+i).toLocaleDateString(['ru','en','he'][L],{weekday:'short'}))
+      .filter((_,i)=>sem['week'+i]);
+    summary=' SEM · '+(days.length&&sem.start!==sem.end
+      ?days.join(', ')+' · '+sem.start.slice(0,5)+'–'+sem.end.slice(0,5)
+      :t('Выключена|Disabled|כבויה'));
+  }
+  return note(t(warnings[data.sem_check])+summary);
 }
 function supplierView(r,energy,num){
   const total=invoice.imported!==''?num('imported'):null;
@@ -1005,7 +1034,7 @@ function supplierView(r,energy,num){
   const difference=gap(r.buy,charge);
   const row=(label,a,b,format)=>[t(label),format(a),format(b),format(gap(a,b))];
   const fees='Постоянные платежи|Fixed charges|חיובים קבועים';
-  return estimateNote(r.estimates)+panel(invoice.from+' — '+invoice.to+' · '+r.days+' '+t('дн.|days|ימים'),
+  return estimateNote(r.estimates,r.estimated_kwh,r.imp)+panel(invoice.from+' — '+invoice.to+' · '+r.days+' '+t('дн.|days|ימים'),
     pair('Энергия по расчёту|Calculated energy cost|עלות אנרגיה מחושבת',money(r.buy))+
     pair('Энергия по счёту|Billed energy cost|עלות אנרגיה בחשבון',money(charge))+
     pair('Расчёт минус счёт|Calculated minus billed|חישוב פחות חשבון',money(difference))+
@@ -1051,7 +1080,7 @@ function calculateBill(){
     out.innerHTML=supplierView(r,energy,num);
     return true;
   }
-  out.innerHTML=panel(invoice.from+' — '+invoice.to+' · '+r.days+' '+t('дн.|days|ימים'),
+  out.innerHTML=estimateNote(r.estimates,r.estimated_kwh,r.imp)+panel(invoice.from+' — '+invoice.to+' · '+r.days+' '+t('дн.|days|ימים'),
     pair('Экспорт по счётчику|Metered export|יצוא לפי מונה',energy(r.exp))+
     (invoice.meter?pair('Экспорт минус счёт|Meter minus bill|מונה פחות חשבון',energy(r.exp===null?null:r.exp-num('meter'))):'')+
     pair('Норматив за выбранные дни|Prorated target|יעד יחסי',energy(r.norm))+
@@ -1184,8 +1213,8 @@ function render() {
     ref = t('Расчётный ориентир|Modeled reference|ייחוס מחושב'),
     pace = t('План|Pace|קצב');
   const vals = k => ds.map(d => d[k] ?? null),
-    proj = ds.map((d, i) => !d.active ? null : d.day < data.today ? d.exp : d.day === data.today ? (d.exp == null ? null : d
-      .exp + sum(remaining(o.detail[i]), v => v.exp)) : o.ds[i].exp);
+    proj = ds.map((d, i) => !d.active ? null : d.day < data.today ? d.exp : d.day === data.today ? (d.elapsed && d.exp == null ? null :
+      (d.exp ?? 0) + sum(remaining(o.detail[i]), v => v.exp)) : o.ds[i].exp);
   const accum = a => {
     let n = 0;
     return a.map(v => n = v == null || n == null ? null : n + v)
@@ -1422,8 +1451,9 @@ function render() {
   if([4,5,6,7,8].includes(P)) body+=wearInfo();
   if([0,3,4,6,7,8,9].includes(P))body=semNote()+body;
   if([0,3,4,6,7,8].includes(P)){
-    const period=[3,6].includes(P)?Object.values(data.grid):ds.map(d=>data.grid[d.day]);
-    body=estimateNote(sum(period,r=>(r?.estimated_hour||0)+(r?.estimated_5m||0)))+body;
+    const period=([3,6].includes(P)?all.flatMap(m=>m.ds):ds).filter(d=>d.elapsed).map(d=>data.grid[d.day]);
+    const imported=period.every(r=>Number.isFinite(r?.grid_import))?sum(period,r=>r.grid_import):null;
+    body=estimateNote(sum(period,r=>(r?.estimated_hour||0)+(r?.estimated_5m||0)),estimatedVolume(period),imported)+body;
   }
   $('main').innerHTML = head + (data.status === 'unavailable' || data.status === 'not_configured' ? note(
     'Проверьте Recorder и выбор счётчиков в настройках.|Check Recorder and meter selection in settings.|בדקו את Recorder ובחירת המונים בהגדרות.'

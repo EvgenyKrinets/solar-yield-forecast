@@ -205,7 +205,8 @@ test('hourly deviations keep the two cohorts separate and omit incomplete hours'
 
 // Run the very same frontend functions used inside the admin iframe.
 function balanceModel(){
- const src=fs.readFileSync('custom_components/solar_yield_forecast/frontend/balance.html','utf8').split('<script>')[1].split('const card =')[0];
+ const script=fs.readFileSync('custom_components/solar_yield_forecast/frontend/balance.html','utf8').split('<script>')[1];
+ const src=script.split('const card =')[0]+script.slice(script.indexOf('function monthData('),script.indexOf('const helpText='));
  const fixture={
    year:2026,today:'2026-12-15',hour:16,offset:Array(12).fill(3),latitude:31.07,longitude:35.03,
    groups:[[21,10,290,14.07],[10,30,290,6.7],[10,15,30,6.7],[5,30,30,3.35],[2,30,130,1.34]],
@@ -213,7 +214,7 @@ function balanceModel(){
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
    options:{load:38,capacity:40,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,planMorning,configureMorning,scheduledStep,rankModes})',{fixture},{timeout:2000});
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,monthData,physicalSlot,clockLabels,measuredHours,planMorning,configureMorning,scheduledStep,rankModes})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -496,4 +497,57 @@ test('non-quarter boundaries preserve energy with storage, morning planning and 
  const x=compareMonth(10).current;
  assert.ok(Math.abs(x.buy-(57*.53+(1440-57)*.64))<1e-6);
  assert.equal(x.imp,1440);
+});
+
+test('cross-year bill keeps monthly prices, estimated volume and missing data separate',()=>{
+  const {data,invoicePeriod}=balanceModel();
+  data.today='2027-01-02';
+  data.grid['2026-12-31']={grid_import:1,cheap:.5,estimated_hour:1,estimated_kwh:1};
+  const next={...data,grid:{'2027-01-01':{grid_import:8,cheap:7.25,estimated_kwh:0}},
+             rates:data.rates.map(v=>({...v,night:.45}))};
+  const period=()=>invoicePeriod('2026-12-31','2027-01-01',{2026:data,2027:next});
+  const result=period();
+  assert.equal(result.estimated_kwh,1);
+  assert.equal(result.cheap,7.75);
+  assert.equal(result.standard,1.25);
+  assert.equal(result.imp,9);
+  assert.ok(Math.abs(result.buy-(.5*.53+7.25*.45+1.25*.64))<1e-8);
+  next.grid['2027-01-01'].cheap=null;
+  assert.equal(period().buy,null);
+  assert.equal(period().estimated_kwh,null);
+});
+
+test('before the first closed hour, yesterday remains in monthly totals',()=>{
+  const {data,monthData}=balanceModel();
+  data.today='2026-12-02';
+  data.hour=0;
+  data.completed_quarters=0;
+  data.saved={};
+  data.grid['2026-12-01']={grid_import:5,cheap:3,grid_export:10};
+  assert.equal(monthData(11).imp,5);
+  assert.equal(monthData(11).exp,10);
+  data.completed_quarters=4;
+  assert.equal(monthData(11).imp,null);
+  assert.equal(monthData(11).exp,null);
+});
+
+test('each repeated quarter retains its UTC range and offset',()=>{
+  const {data,physicalSlot,clockLabels}=balanceModel();
+  const key='2027-10-31',start=Date.parse('2027-10-31T00:00:00+03:00')/1000;
+  data.clocks={[key]:Array.from({length:100},(_,i)=>15*(i-(i>=8?4:0)))};
+  data.timeline={[key]:{start_utc:start,end_utc:start+90000,offsets:Array.from({length:100},(_,i)=>i<8?180:120)}};
+  assert.equal(physicalSlot(key,10).start-physicalSlot(key,6).start,3600);
+  assert.equal(physicalSlot(key,99).end,start+90000);
+  assert.equal(physicalSlot(key,100),null);
+  assert.equal(clockLabels(key)[6],'01:30 UTC+03:00');
+  assert.equal(clockLabels(key)[10],'01:30 UTC+02:00');
+});
+
+test('a missing hourly split cannot be replayed as measured purchases',()=>{
+  const {data,measuredHours}=balanceModel();
+  for(let d=1;d<=30;d++)data.grid['2026-11-'+String(d).padStart(2,'0')]={
+    hours:24,flows:Array.from({length:24},(_,h)=>[h,0,2,0,0,1]),hourly_cheap:Array(24).fill(0)};
+  assert.ok(measuredHours(10));
+  data.grid['2026-11-11'].hourly_cheap[23]=null;
+  assert.equal(measuredHours(10),null);
 });

@@ -415,7 +415,11 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         for key in ("night", "day", "price", "bonus", "fine"):
             fields[vol.Required(key, default=current[key])] = _number(0, 1000, "any")
         fields[vol.Required("prices_only", default=False)] = selector.BooleanSelector()
-        fields[vol.Optional("schedule_effective")] = selector.DateSelector()
+        # Suggest today to protect earlier days when editing a schedule mid-month.
+        # Older clients may omit the date to follow the price month.
+        fields[vol.Optional("schedule_effective", description={
+            "suggested_value": now.date().isoformat()
+        })] = selector.DateSelector()
         fields[vol.Required("schedule_only", default=False)] = selector.BooleanSelector()
         if sem:
             fields[vol.Required("copy_sem", default=False)] = selector.BooleanSelector()

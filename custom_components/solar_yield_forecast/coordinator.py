@@ -28,6 +28,7 @@ from .freshness import usable_forecast
 from .robust import learn_profile
 from .power_archive import PowerArchive
 from .import_archive import ImportArchive
+from .tariff_samples import TariffSamples
 from .seasonal import update_days
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,6 +84,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         self._active_update_stage = None
         self.power_archive=PowerArchive()
         self.import_archive = ImportArchive(self)
+        self.tariff_samples = TariffSamples(self)
         self.seasonal_days = {}
         self._last_store_schedule=None
 
@@ -93,6 +95,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         except (FileNotFoundError, ValueError, OSError) as exc:
             _LOGGER.debug("No bundled history: %s", exc)
         data = await self.store.async_load() or {}
+        await self.tariff_samples.load(datetime.now(timezone.utc).timestamp())
         now=datetime.now(timezone.utc).timestamp()
         if data.get('power_archive_signature')==self._archive_signature():
             self.power_archive=PowerArchive(data.get('power_archive'),now)
@@ -805,6 +808,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
     @callback
     def async_start_tracking(self):
         self.import_archive.start()
+        self.tariff_samples.start()
         state=self.hass.states.get(self.config.get('dc_power_sensor',DEFAULT_DC_SENSOR))
         if state is not None:
             self._archive_power_state(state)
@@ -820,6 +824,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
     @callback
     def async_stop_tracking(self):
         self.import_archive.stop()
+        self.tariff_samples.stop()
         self.power_archive.observe(datetime.now(timezone.utc).timestamp(),None)
         self._persist(force=True)
         if self._unsub_power:

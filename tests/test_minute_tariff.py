@@ -20,7 +20,7 @@ TZ = ZoneInfo("Asia/Jerusalem")
 
 def test_all_weekday_masks_with_arbitrary_minute_boundaries():
     for mask in range(128):
-        for a, b in [(1397,463), (557,1023), (0,0), (0,90), (1397,0), (412,419)]:
+        for a, b in [(1397,463), (557,1023), (0,0), (0,90), (1397,0), (412,419), (1425,15)]:
             r = dict(RATES, start=a//60, start_minute=a%60, end=b//60, end_minute=b%60,
                      **{f"week{i}": bool(mask & (1<<i)) for i in range(7)})
             for wd in range(7):

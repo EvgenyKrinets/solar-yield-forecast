@@ -294,3 +294,53 @@ for (const lang of ['ru', 'en', 'he']) {
       await fits(frame.locator('html'));
     }));
 }
+
+test('tariff estimates, SEM schedule and saved comparison on iPhone', () =>
+  mount(browser, 'ru', false, async ({ panel }) => {
+    await panel.evaluate(host => {
+      const call = host.hass.callApi;
+      host.hass = { ...host.hass, callApi: async (...args) => {
+        const report = await call(...args);
+        if (!report.rates) return report;
+        const rates = { ...report.rates[9], start: 23, start_minute: 37, end: 7, end_minute: 15 };
+        report.rates[9] = rates;
+        report.sem_check = 'different';
+        report.sem_schedule = { start: '23:00:00', end: '07:00:00', week1: true };
+        report.grid['2026-10-22'] = { grid_import: 4, cheap: 3, estimated_hour: 1, estimated_kwh: 1.2345 };
+        return report;
+      }};
+    });
+    await panel.locator('.energy').tap();
+    const frame = panel.frameLocator('iframe');
+    async function visit(i) {
+      await frame.locator('#openNav').tap();
+      const item = frame.locator('button[data-page="'+i+'"]');
+      if (!await item.isVisible()) await frame.locator('#more').tap();
+      await item.tap();
+      await frame.locator('#drawer').waitFor({ state: 'hidden' });
+    }
+    await visit(8);
+    const body = await frame.locator('main').innerText();
+    assert.match(body, /23:37–07:15/);
+    assert.match(body, /отличается/);
+    assert.match(body, /23:00–07:00/);
+    await fits(frame.locator('html'));
+    await visit(9);
+    const input = name => frame.locator('#inv-' + name);
+    await input('from').fill('2026-10-22');
+    await input('to').fill('2026-10-22');
+    await input('meter').fill('4000');
+    await frame.getByRole('button',{name:'Сохранить сверку'}).tap();
+    const saved = frame.locator('#history button').first();
+    await saved.waitFor();
+    await input('meter').fill('123');
+    await saved.tap();
+    assert.equal(await input('meter').inputValue(), '4000');
+    await frame.locator('.bill-tabs button').last().tap();
+    await frame.getByRole('button',{name:'Рассчитать',exact:true}).tap();
+    const result = await frame.locator('#results').innerText();
+    assert.match(result, /2,23/);
+    assert.match(result, /1,2345 кВт·ч/);
+    assert.match(result, /30,9%/);
+    assert.match(result, /оценочной/);
+  }));

@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 import logging
 from math import isfinite
 
+from .tariff_samples import boundary_import
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -36,22 +38,32 @@ def read_detail(hass, sensor, first, stop):
 
 
 def allocate(stamp, kwh, minute, spans, detail):
+    """Keep the 1.16 allocation API for callers without boundary readings."""
+    cheap, quality, _ = allocation(stamp, kwh, minute, spans, detail, {})
+    return cheap, quality
+
+
+def allocation(stamp, kwh, minute, spans, detail, readings):
     """Use a complete, reconciled hour only. Never change the hourly total."""
     def overlap(start, length):
         return sum(max(0, min(start + length, b) - max(start, a)) for a, b in spans)
 
     count = overlap(minute, 60)
     if count in (0, 60) or not kwh:
-        return (kwh if count else 0), "hour"
+        return (kwh if count else 0), "hour", 0
     parts = detail.get(str(stamp))
-    if (isinstance(parts, list) and len(parts) == 12
+    valid = (isinstance(parts, list) and len(parts) == 12
             and all(type(x) in (int, float) and isfinite(x) and x >= 0 for x in parts)
-            and abs(sum(parts) - kwh) <= max(1e-7, kwh * 1e-7)):
+            and abs(sum(parts) - kwh) <= max(1e-7, kwh * 1e-7))
+    measured = boundary_import(stamp, kwh, minute, spans, readings, parts if valid else None)
+    if measured is not None:
+        return measured, "boundary", 0
+    if valid:
         weights = [overlap(minute + i * 5, 5) for i in range(12)]
         cheap = sum(value * weight / 5 for value, weight in zip(parts, weights))
-        estimated = any(0 < weight < 5 and value > 0 for value, weight in zip(parts, weights))
-        return min(kwh, cheap), "estimated_5m" if estimated else "fine"
-    return kwh * count / 60, "estimated_hour"
+        estimated = sum(value for value, weight in zip(parts, weights) if 0 < weight < 5)
+        return min(kwh, cheap), "estimated_5m" if estimated else "fine", min(kwh, estimated)
+    return kwh * count / 60, "estimated_hour", kwh
 
 
 class ImportArchive:
