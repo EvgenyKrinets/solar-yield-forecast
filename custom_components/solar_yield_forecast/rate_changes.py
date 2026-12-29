@@ -16,8 +16,8 @@ def signature(row):
 def suggestions(rows, state, balance, today):
     """First current reading is a silent baseline. Include announced future changes.
 
-    Keep an unresolved proposal through restart and rollover. Compare future prices
-    to their own month, not to whichever tariff happens to be in effect today.
+    Walk announcements in order on a copy of the calendar. An increase in one
+    month followed by a return to today's rate must show both transitions.
     """
     prefs = balance["tariff_watch"]
     previous = state.get("current", rows[0])
@@ -25,10 +25,11 @@ def suggestions(rows, state, balance, today):
         raise ValueError("Publication index went backwards")
     pending = {signature(p["row"]): p for p in state.get("pending", [])}
     proposals = []
-    for row in rows:
+    projected = balance
+    for index, row in enumerate(rows):
         key = signature(row)
         changed = [f for f in FIELDS if previous[f] != row[f]]
-        if key in pending:
+        if index == 0 and key in pending:
             changed = pending[key]["changed"]
         previous = row
         if not changed or key in state.get("ignored", []):
@@ -42,15 +43,18 @@ def suggestions(rows, state, balance, today):
                 target.pop("night")
             if "fee" not in changed:
                 target.pop("fine")
-        active = rates_at(balance, start)
+        active = rates_at(projected, start)
         diff = {k: v for k, v in target.items() if v != active[k]}
         if not diff and "vat" not in changed:
             continue
         # Never round an effective date back into a previously billed month.
         safe = (date.fromisoformat(start).day == 1 and bool(diff)
                 and not any(start < d <= today.isoformat() for d in balance.get("rates", {})))
-        proposals.append({"row": row, "changed": changed, "updates": diff,
-                          "before": {k: active[k] for k in diff}, "safe": safe})
+        proposal = {"row": row, "changed": changed, "updates": diff,
+                    "before": {k: active[k] for k in diff}, "safe": safe}
+        proposals.append(proposal)
+        if safe:
+            projected = apply_prices(projected, proposal)
     return proposals
 
 

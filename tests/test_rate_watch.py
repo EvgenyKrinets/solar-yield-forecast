@@ -62,6 +62,35 @@ def test_dated_index_and_source_checks():
             publications(page(bad))
 
 
+def test_fetch_all_published_future_months_in_date_order(monkeypatch):
+    import json
+    from solar_yield_forecast import israel_rates as source
+
+    months = [(2027, m) for m in range(5, 0, -1)] + [(2026, 7)]
+    html = "".join(
+        f'<tr><td>{m}.{y}</td><td><a href="{PDF[:-4]}{m}.pdf">נספח מיום 1.{m}.{y}</a></td></tr>'
+        for y, m in months
+    )
+    vat = page('<ul><li>1.1.25 עלה המע"מ ל-18%</li></ul>', "israel_tax_authority")
+
+    async def download(session, url, limit, headers=None):
+        if url == source.CONFIG:
+            return b'{"clientId":"test_client_id"}'
+        if url.startswith(source.PAGES):
+            return json.dumps(vat if "vat-history" in url else page(html)).encode()
+        return url.encode()
+
+    async def executor(parse, blob, day):
+        assert blob.decode().endswith(f"test{day.month}.pdf")
+        return Decimal(50 + day.month), Decimal("9.19")
+
+    monkeypatch.setattr(source, "_download", download)
+    rows = asyncio.run(source.fetch_rates(None, executor, TODAY))
+    assert [p["row"]["effective"] for p in suggestions(rows, {}, BAL, TODAY)] == [
+        f"2027-{m:02}-01" for m in range(1, 6)
+    ]
+
+
 def test_vat_effective_dates_change_independently_and_midmonth_is_manual():
     html = '<ul><li>15.02.2027 עלה המע"מ ל-19%</li><li>1.1.25 עלה המע"מ ל-18%</li></ul>'
     vat = vat_history(page(html, "israel_tax_authority"))
@@ -104,7 +133,8 @@ def test_fee_only_does_not_touch_custom_import_and_rollover_keeps_proposal():
     assert suggestions([changed], {"current": changed, "pending":[p]}, BAL, date(2027,1,2)) == [p]
 
 
-def test_watcher_persistence_revalidation_and_explicit_approval(monkeypatch):
+@pytest.fixture
+def watcher(monkeypatch):
     """Run the real watcher with fake HA boundaries and a deterministic clock."""
     notices = Mock()
     disk = SimpleNamespace(data=None)
@@ -134,6 +164,14 @@ def test_watcher_persistence_revalidation_and_explicit_approval(monkeypatch):
     fetch = AsyncMock(return_value=[OLD,NEW])
     monkeypatch.setattr(m, "fetch_rates", fetch)
     monkeypatch.setattr(m, "datetime", SimpleNamespace(now=lambda _:SimpleNamespace(date=lambda:TODAY)))
+    try:
+        yield m, hass, entry, fetch, notices, disk, write
+    finally:
+        sys.modules.pop(name, None)
+
+
+def test_watcher_persistence_revalidation_and_explicit_approval(watcher):
+    m, hass, entry, fetch, notices, disk, write = watcher
 
     async def run():
         watch = m.TariffWatch(hass,entry,None)
@@ -168,7 +206,87 @@ def test_watcher_persistence_revalidation_and_explicit_approval(monkeypatch):
         assert not disk.data["pending"]
         write.assert_called_once()
         assert notices.async_create.call_count == 3
-    try:
-        asyncio.run(run())
-    finally:
-        sys.modules.pop(name, None)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("accept_january", [True, False])
+def test_two_upcoming_months_announced_together_confirmed_separately(watcher, accept_january):
+    m, hass, entry, fetch, notices, disk, write = watcher
+    balance = entry.options["balance"]
+    balance["tariff_watch"]["language"] = "ru"
+    # In February prices revert. Comparing February to December would hide it.
+    balance["rates"]["2027-01-01"].update(prices(OLD, 0, 20))
+    original = deepcopy(balance)
+    feb = dict(OLD, effective="2027-02-01")
+    fetch.return_value = [OLD, NEW, feb]
+
+    async def run():
+        watch = m.TariffWatch(hass, entry, None)
+        assert await watch.check()
+        jan, second = disk.data["pending"]
+        message = notices.async_create.call_args.args[1]
+        assert message.count("Будущее изменение") == 2
+        assert message.index("2027-01-01") < message.index("2027-02-01")
+        assert "2027-02-01" in watch.review_text(disk.data["pending"])
+        assert second["before"] == prices(NEW, 0, 20)
+        assert second["updates"] == prices(OLD, 0, 20)
+        assert entry.options["balance"] == original
+        assert not await watch.decide(second, True)
+        write.assert_not_called()
+        assert await watch.check(force=True)
+        assert notices.async_create.call_count == 1
+        assert await watch.decide(jan, accept_january)
+        if accept_january:
+            write.assert_called_once()
+            assert disk.data["pending"] == [second]
+            assert "2027-02-01" not in entry.options["balance"]["rates"]
+            assert await watch.decide(second, True)
+            assert write.call_count == 2
+            approved = entry.options["balance"]
+            assert approved["schedules"] == original["schedules"]
+            assert rates_at(approved, "2026-12-31") == rates_at(original, "2026-12-31")
+            assert rates_at(approved, "2027-01-01")["day"] == .6464
+            assert rates_at(approved, "2027-01-31")["day"] == .6464
+            assert rates_at(approved, "2027-02-01")["day"] == .6352
+            assert rates_at(approved, "2027-02-01")["price"] == .47
+            assert rates_at(approved, "2027-02-01")["bonus"] == .05
+        else:
+            write.assert_not_called()
+            assert entry.options["balance"] == original
+        assert not disk.data["pending"]
+        count = notices.async_create.call_count
+        again = m.TariffWatch(hass, entry, None)
+        assert await again.check(force=True)
+        assert not disk.data["pending"]
+        assert notices.async_create.call_count == count
+
+    asyncio.run(run())
+
+
+def test_further_month_vat_and_system_fee_do_not_wait_for_rollover(watcher):
+    m, hass, entry, fetch, notices, disk, write = watcher
+    feb = dict(OLD, effective="2027-02-01", fee="9.50")
+    mar = dict(feb, effective="2027-03-01", vat="19")
+    fetch.return_value = [OLD, feb]
+
+    async def run():
+        watch = m.TariffWatch(hass, entry, None)
+        assert await watch.check()
+        fee, = disk.data["pending"]
+        assert fee["updates"] == {"fine": .1121}
+        assert "2027-02-01" in notices.async_create.call_args.args[1]
+        fetch.return_value = [OLD, feb, mar]
+        assert await watch.check(force=True)
+        assert notices.async_create.call_count == 2
+        assert "2027-03-01" in notices.async_create.call_args.args[1]
+        assert await watch.decide(fee, False)
+        write.assert_not_called()
+        tax, = disk.data["pending"]
+        assert tax["before"]["fine"] == .108324
+        assert tax["changed"] == ["vat"]
+        assert await watch.decide(tax, True)
+        write.assert_called_once()
+        assert rates_at(entry.options["balance"], "2027-02-28") == rates_at(BAL, "2027-02-28")
+        assert rates_at(entry.options["balance"], "2027-03-01")["fine"] == .11305
+
+    asyncio.run(run())

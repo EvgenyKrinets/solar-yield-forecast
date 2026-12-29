@@ -20,5 +20,5 @@
   "issue_tracker": "https://github.com/EvgenyKrinets/solar-yield-forecast/issues",
   "name": "Solar Yield Forecast",
   "requirements": ["pypdf==7.4.2"],
-  "version": "1.17.0"
+  "version": "1.17.1"
 }

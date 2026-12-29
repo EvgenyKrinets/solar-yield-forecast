@@ -206,12 +206,15 @@ async def fetch_rates(session, executor, today):
     index = publications(await page("idkun_medadim"))
     vat = vat_history(await page("vat-history"))
     current = _active(index, today)
-    if (today - current).days > 370 or len([d for d in index if d > today]) > 4:
+    if (today - current).days > 370:
         raise ValueError("Stale or unexpected publication index")
     tables = {}
+    # Bound total traffic without restricting which future months can appear.
+    remaining = 32 * 1024 * 1024
     for day, url in sorted(index.items()):
         if day >= current:
-            blob = await _download(session, url, 5 * 1024 * 1024)
+            blob = await _download(session, url, min(remaining, 5 * 1024 * 1024))
+            remaining -= len(blob)
             energy, fee = await executor(parse_pdf, blob, day)
             tables[day] = energy, fee, url
     return timeline(tables, vat, today)

@@ -401,8 +401,6 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
                                     description_placeholders={"checked": stamp})
 
     async def async_step_tariff_review(self, user_input=None):
-        from .tariff_watch import describe
-
         watch = self._watch()
         if not watch or not watch.enabled:
             return self.async_abort(reason="watch_unavailable")
@@ -422,7 +420,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
             fields[vol.Required("apply", default=False)] = selector.BooleanSelector()
         fields[vol.Required("ignore", default=False)] = selector.BooleanSelector()
         return self.async_show_form(step_id="tariff_review", data_schema=vol.Schema(fields),
-            description_placeholders={"proposal": describe(self._review, watch.lang)})
+            description_placeholders={"proposal": watch.review_text(state["pending"])})
 
     async def _save_section(self, changes):
         """Commit one section immediately and keep this options flow open."""

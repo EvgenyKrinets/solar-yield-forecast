@@ -31,10 +31,23 @@ def store_for(hass, entry):
     return Store(hass, 1, f"{DOMAIN}_tariffs_{entry.entry_id}")
 
 
-def describe(proposal, language):
+ADVANCE = {
+    "ru": ("Будущее изменение", "Даты для отдельного подтверждения",
+           "Цены показаны по порядку, с учётом предыдущих предложений. Подтвердите каждую дату отдельно."),
+    "en": ("Upcoming change", "Dates to review separately",
+           "Prices assume earlier proposals are accepted. Confirm each date separately."),
+    "he": ("שינוי עתידי", "תאריכים לאישור בנפרד",
+           "המחירים מוצגים בהנחה שההצעות הקודמות יאושרו. יש לאשר כל תאריך בנפרד."),
+}
+
+
+def describe(proposal, language, today):
     _, since, day, night, fee, vat, units, _, manual = WORDS.get(language, WORDS["en"])
     row = proposal["row"]
-    lines = [f"**{since} {row['effective']}**",
+    heading = f"{since} {row['effective']}"
+    if row["effective"] > today.isoformat():
+        heading = f"{ADVANCE.get(language, ADVANCE['en'])[0]} · {heading}"
+    lines = [f"**{heading}**",
              f"[{day} / {fee}]({row['source']}) · {row['energy']} / {row['fee']} {units}",
              f"[{vat}]({VAT_URL}) · {row['vat']}%"]
     for key, label in (("day", day), ("night", night), ("fine", fee)):
@@ -103,11 +116,22 @@ class TariffWatch:
 
     def _notify(self, pending):
         title, *_, review, _ = WORDS.get(self.lang, WORDS["en"])
-        body = "\n\n".join(describe(p, self.lang) for p in pending)
+        today = datetime.now(self.tz).date()
+        body = "\n\n".join(describe(p, self.lang, today) for p in pending)
+        if len(pending) > 1:
+            body += "\n\n" + ADVANCE.get(self.lang, ADVANCE["en"])[2]
         body += f"\n\n[Solar Yield Forecast]({LINK}) → {review}"
         persistent_notification.async_create(
             self.hass, body, title=f"Solar Forecast · {title}", notification_id=self.notice
         )
+
+    def review_text(self, pending):
+        text = describe(pending[0], self.lang, datetime.now(self.tz).date())
+        if len(pending) > 1:
+            _, label, hint = ADVANCE.get(self.lang, ADVANCE["en"])
+            dates = ", ".join(p["row"]["effective"] for p in pending[1:])
+            text += f"\n\n{label} · {dates}\n\n{hint}"
+        return text
 
     async def _refresh(self, force):
         state = await self.load()
@@ -124,9 +148,9 @@ class TariffWatch:
         pending = suggestions(rows, state, self.balance, today)
         seen = state.get("seen", [])
         new = [p for p in pending if signature(p["row"]) not in seen]
-        updated = {**state, "checked": now, "current": rows[0], "pending": pending,
+        updated = {**state, "checked": now, "current": rows[0], "published": rows, "pending": pending,
                    "seen": (seen + [signature(p["row"]) for p in new])[-40:]}
-        if new:
+        if new or (pending and state.get("pending") and pending != state["pending"]):
             self._notify(pending)
         elif state.get("pending") and not pending:
             persistent_notification.async_dismiss(self.hass, self.notice)
@@ -159,19 +183,28 @@ class TariffWatch:
                     _LOGGER.warning("Could not revalidate rates (%s)", type(exc).__name__)
                     return False
             state = await self.load()
-            if proposal not in state.get("pending", []):
+            if not state.get("pending") or proposal != state["pending"][0]:
                 return False
+            balance = self.balance
             if approve:
                 try:
-                    balance = apply_prices(self.balance, proposal)
+                    balance = apply_prices(balance, proposal)
                 except ValueError:
                     return False
+            updated = {**state, "ignored": (state.get("ignored", []) + [signature(proposal["row"])])[-40:]}
+            # Recompute immediately, including on skip. A later price may have
+            # depended on the first change. Older stores have no published list.
+            pending = state["pending"][1:]
+            if "published" in state:
+                pending = suggestions(state["published"], updated, balance, datetime.now(self.tz).date())
+            updated["pending"] = pending
+            updated["seen"] = list(dict.fromkeys(
+                state.get("seen", []) + [signature(p["row"]) for p in pending]
+            ))[-40:]
+            if approve:
                 self.hass.config_entries.async_update_entry(
                     self.entry, options={**self.entry.options, "balance": balance}
                 )
-            pending = [p for p in state["pending"] if p != proposal]
-            updated = {**state, "pending": pending,
-                       "ignored": (state.get("ignored", []) + [signature(proposal["row"])])[-40:]}
             await store_for(self.hass, self.entry).async_save(updated)
             self.state = updated
             if pending:
