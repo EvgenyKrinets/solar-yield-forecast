@@ -357,7 +357,72 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         current = {**self.config_entry.data, **self.config_entry.options}
         self._current = current
         self._balance = settings(current)
-        return self.async_show_menu(step_id="init", menu_options=["site", "meters", "rates", "targets", "economics"])
+        sections = ["site", "meters", "rates", "targets", "economics"]
+        if current.get("country") == "IL" or current.get("time_zone") == "Asia/Jerusalem" or "tariff_watch" in self._balance:
+            sections.append("tariff_watch")
+            if self._balance.get("tariff_watch", {}).get("enabled"):
+                sections.append("tariff_review")
+        return self.async_show_menu(step_id="init", menu_options=sections)
+
+    def _watch(self):
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        return getattr(coordinator, "tariff_watch", None)
+
+    async def async_step_tariff_watch(self, user_input=None):
+        from datetime import datetime
+
+        watch = self._watch()
+        if watch is None:
+            return self.async_abort(reason="watch_unavailable")
+        prefs = watch.prefs
+        if user_input is not None:
+            values = {k: user_input[k] for k in ("enabled", "day_discount", "night_discount")}
+            values["language"] = user_input["language"]
+            # Changing preferences triggers one background refresh via the entry listener.
+            if values == prefs and values["enabled"] and user_input.get("check_now"):
+                watch.configure(force=True)
+            return await self._save_balance({"tariff_watch": values})
+        state = await watch.load()
+        last = state.get("checked")
+        stamp = datetime.fromtimestamp(last, watch.tz).strftime("%Y-%m-%d %H:%M") if last else "—"
+        language = self.context.get("language") or getattr(self.hass.config, "language", "en")
+        choices = {"ru": "Русский", "en": "English", "he": "עברית"}
+        fields = {
+            vol.Required("enabled", default=prefs.get("enabled", False)): selector.BooleanSelector(),
+            vol.Required("day_discount", default=prefs.get("day_discount", 0)): _number(0, 100, "any", "%"),
+            vol.Required("night_discount", default=prefs.get("night_discount", 0)): _number(0, 100, "any", "%"),
+            vol.Required("language", default=prefs.get("language", language if language in choices else "en")):
+                selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=[{"value": k, "label": v} for k, v in choices.items()],
+                    mode=selector.SelectSelectorMode.DROPDOWN)),
+            vol.Required("check_now", default=False): selector.BooleanSelector(),
+        }
+        return self.async_show_form(step_id="tariff_watch", data_schema=vol.Schema(fields),
+                                    description_placeholders={"checked": stamp})
+
+    async def async_step_tariff_review(self, user_input=None):
+        from .tariff_watch import describe
+
+        watch = self._watch()
+        if not watch or not watch.enabled:
+            return self.async_abort(reason="watch_unavailable")
+        if user_input is not None:
+            if user_input.get("apply") and user_input.get("ignore"):
+                return self.async_abort(reason="review_conflict")
+            if user_input.get("apply") or user_input.get("ignore"):
+                if not await watch.decide(self._review, user_input.get("apply", False)):
+                    return self.async_abort(reason="review_stale")
+            return await self.async_step_init()
+        state = await watch.load()
+        if not state.get("pending"):
+            return self.async_abort(reason="review_empty")
+        self._review = state["pending"][0]
+        fields = {}
+        if self._review["safe"]:
+            fields[vol.Required("apply", default=False)] = selector.BooleanSelector()
+        fields[vol.Required("ignore", default=False)] = selector.BooleanSelector()
+        return self.async_show_form(step_id="tariff_review", data_schema=vol.Schema(fields),
+            description_placeholders={"proposal": describe(self._review, watch.lang)})
 
     async def _save_section(self, changes):
         """Commit one section immediately and keep this options flow open."""

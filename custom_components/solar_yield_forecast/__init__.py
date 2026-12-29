@@ -13,11 +13,12 @@ from homeassistant.helpers import entity_registry as er
 from .balance import report
 from .const import DOMAIN, INTEGRATION_VERSION
 from .coordinator import SolarYieldCoordinator
+from .tariff_watch import TariffWatch
 
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-16-2"
+PANEL_TAG = "solar-yield-forecast-panel-v1-17-0"
 
 
 
@@ -83,7 +84,12 @@ async def _async_reload_entry(hass, entry):
         balance = values.pop("balance", {})
         old_loss = coordinator.config.get("balance", {}).get("temp_loss", 0)
         if before == values and old_loss == balance.get("temp_loss", 0):
+            prior = coordinator.config.get("balance", {})
             coordinator.config["balance"] = balance
+            watch = getattr(coordinator, "tariff_watch", None)
+            if watch and (prior.get("tariff_watch") != balance.get("tariff_watch")
+                          or prior.get("rates") != balance.get("rates") and watch.enabled):
+                watch.configure(force=True)
             return
     await hass.config_entries.async_reload(entry.entry_id)
 
@@ -161,6 +167,9 @@ async def async_setup_entry(hass, entry):
     coordinator.async_start_tracking()
     entry.async_on_unload(coordinator.async_stop_tracking)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
+    coordinator.tariff_watch = TariffWatch(hass, entry, coordinator.tz)
+    entry.async_on_unload(coordinator.tariff_watch.stop)
+    coordinator.tariff_watch.configure()
     return True
 
 
@@ -181,3 +190,7 @@ async def async_remove_entry(hass, entry):
     from .tariff_samples import store_for
     await Store(hass, 1, f"{DOMAIN}_import_{entry.entry_id}").async_remove()
     await store_for(hass, entry.entry_id).async_remove()
+    from .tariff_watch import store_for as watch_store
+    from homeassistant.components import persistent_notification
+    persistent_notification.async_dismiss(hass, f"{DOMAIN}_prices_{entry.entry_id}")
+    await watch_store(hass, entry).async_remove()

@@ -10,7 +10,8 @@
     "frontend",
     "http",
     "lovelace",
-    "panel_custom"
+    "panel_custom",
+    "persistent_notification"
   ],
   "documentation": "https://github.com/EvgenyKrinets/solar-yield-forecast",
   "domain": "solar_yield_forecast",
@@ -18,6 +19,6 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/EvgenyKrinets/solar-yield-forecast/issues",
   "name": "Solar Yield Forecast",
-  "requirements": [],
-  "version": "1.16.2"
+  "requirements": ["pypdf==7.4.2"],
+  "version": "1.17.0"
 }

@@ -240,7 +240,9 @@
           "meters": "Energy meters",
           "rates": "Prices and discount schedule",
           "targets": "Monthly export targets",
-          "economics": "Investment and battery"
+          "economics": "Investment and battery",
+          "tariff_watch": "Monitor Israeli tariffs",
+          "tariff_review": "Review rate changes"
         }
       },
       "meters": {
@@ -378,6 +380,36 @@
           "charge_kw": "Power the battery can accept. With 28 kW available and 9 kW of solar surplus, up to 9 kW charges the battery. Simulation only. Zero disables simulated charging.",
           "temp_loss": "Enter the magnitude of the Pmax temperature coefficient from the panel datasheet. Enter 0.26 for −0.26%/°C. Zero assumes 0.26 for 670 W modules and 0.35 otherwise. Wattage alone does not determine this value."
         }
+      },
+      "tariff_watch": {
+        "title": "Monitor Israeli tariffs",
+        "description": "Daily checks of the residential electricity price, system fee and VAT. Set your supplier discounts, using 0 for the full price. Checks never apply prices automatically. Last successful check · {checked}",
+        "data": {
+          "enabled": "Check official publications daily",
+          "day_discount": "Supplier discount during standard hours",
+          "night_discount": "Supplier discount during off-peak hours",
+          "language": "Notification language",
+          "check_now": "Check now when enabled"
+        },
+        "data_description": {
+          "enabled": "One Home Assistant notification per change. No site readings are shared.",
+          "day_discount": "Percentage off the residential price during standard hours, for example 0.",
+          "night_discount": "Percentage off during discounted hours, for example 20. Use the same value in both fields for a flat discount.",
+          "language": "Language for rate change proposals.",
+          "check_now": "Run a background check. Unchanged rates stay silent."
+        }
+      },
+      "tariff_review": {
+        "title": "Review rate changes",
+        "description": "{proposal}\n\nOnly the prices shown will change. Export, Urban and discount hours stay as configured. Leave both switches off to decide later.",
+        "data": {
+          "apply": "Apply these prices from the date shown",
+          "ignore": "Ignore this publication"
+        },
+        "data_description": {
+          "apply": "The source and effective date will be checked again. Reports from this month will be recalculated.",
+          "ignore": "Suppress this version only. Later changes can still trigger an alert."
+        }
       }
     },
     "error": {
@@ -393,6 +425,12 @@
       "invalid_tariff_time": "Select a valid local time with zero seconds and check the date.",
       "sem_unavailable": "Check that exactly one Sungrow manager is loaded with the same time zone and whole-minute times.",
       "tariff_mode_conflict": "Clear Save prices only to save or copy a schedule."
+    },
+    "abort": {
+      "watch_unavailable": "Enable monitoring on a loaded installation first.",
+      "review_empty": "There are no pending changes. Check the last successful scan in Monitor Israeli tariffs.",
+      "review_stale": "Prices or sources changed, or verification failed. Reopen the proposal before applying.",
+      "review_conflict": "Choose either apply or ignore."
     }
   },
   "entity": {
