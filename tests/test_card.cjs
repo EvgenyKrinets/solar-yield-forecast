@@ -204,17 +204,17 @@ test('hourly deviations keep the two cohorts separate and omit incomplete hours'
 });
 
 // Run the very same frontend functions used inside the admin iframe.
-function balanceModel(){
+function balanceModel(year=2026){
  const script=fs.readFileSync('custom_components/solar_yield_forecast/frontend/balance.html','utf8').split('<script>')[1];
  const src=script.split('const card =')[0]+script.slice(script.indexOf('function monthData('),script.indexOf('const helpText='));
  const fixture={
-   year:2026,today:'2026-12-15',hour:16,offset:Array(12).fill(3),latitude:31.07,longitude:35.03,
+   year,today:'2026-12-15',hour:16,offset:Array(12).fill(3),latitude:31.07,longitude:35.03,
    groups:[[21,10,290,14.07],[10,30,290,6.7],[10,15,30,6.7],[5,30,30,3.35],[2,30,130,1.34]],
    grid:{},pv:{},forecast:{},targets:Array(12).fill(3006),
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
    options:{load:38,capacity:40,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,monthData,physicalSlot,clockLabels,measuredHours,planMorning,configureMorning,scheduledStep,rankModes})',{fixture},{timeout:2000});
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,solarGeometry,energyCurve,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,monthData,physicalSlot,clockLabels,measuredHours,planMorning,configureMorning,scheduledStep,rankModes})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -550,4 +550,81 @@ test('a missing hourly split cannot be replayed as measured purchases',()=>{
   assert.ok(measuredHours(10));
   data.grid['2026-11-11'].hourly_cheap[23]=null;
   assert.equal(measuredHours(10),null);
+});
+
+function climateModel(year=2027){
+ const model=balanceModel(year);
+ const {data}=model;
+ data.today=(year-1)+'-12-20';
+ const light=[3.6,4.3,5.5,6.7,7.5,8.1,8,7.4,6.3,4.9,3.9,3.3];
+ data.climate={months:light.map(v=>({normal:[v,10+3*v,12+v],sunny:[v+1,32,15]}))};
+ data.seasons=light.map((_,m)=>({energy:m>=9?.82:1,power:1}));
+ return model;
+}
+const kwh=(slots,field)=>slots.reduce((v,x)=>v+x[field]/4,0);
+function originalDay(model,m,d){
+ const normal=model.data.climate.months[m].normal;
+ return model.solarGeometry(m,d).sky(normal).map(group=>group.reduce((a,b)=>a+b)/4);
+}
+
+test('smooth climate and calibrated energy retain each monthly sum through leap days and DST',()=>{
+ const model=climateModel(2028),{data,solar}=model;
+ data.clocks={
+   '2028-03-24':Array.from({length:92},(_,i)=>15*(i+(i>=8?4:0))),
+   '2028-10-29':Array.from({length:100},(_,i)=>15*(i-(i>=8?4:0)))};
+ const days=[];
+ for(let m=0;m<12;m++){
+   let base=0,ref=0,pv=0;
+   const n=new Date(Date.UTC(2028,m+1,0)).getUTCDate();
+   for(let d=0;d<n;d++){
+     const slots=solar(m,d);
+     base+=originalDay(model,m,d).reduce((a,b)=>a+b);
+     ref+=kwh(slots,'ref');
+     pv+=kwh(slots,'pv');
+     days.push(kwh(slots,'pv'));
+     for(const q of slots)assert.ok(Math.abs(q.pv-q.g.reduce((a,b)=>a+b))<1e-8);
+   }
+   assert.ok(Math.abs(ref-base)<1e-7);
+   assert.ok(Math.abs(pv-base*data.seasons[m].energy)<1e-7);
+ }
+ assert.equal(days.length,366);
+ assert.equal(solar(2,23).length,92);
+ assert.equal(solar(9,28).length,100);
+ for(let d=0;d<days.length;d++)assert.ok(Math.abs(days[d]-days[(d+1)%days.length])<4);
+});
+
+test('weather and readings stay untouched while the remaining days join next month smoothly',()=>{
+ const model=climateModel(),{data,solar}=model;
+ data.today='2027-09-20';
+ data.pv['2027-09-19']=78;
+ data.forecast['2027-10-25']=70;
+ data.profiles={'2027-10-26':Array.from({length:96},(_,i)=>i===52?14:0)};
+ assert.equal(solar(9,25)[52].pv,14);
+ assert.equal(kwh(solar(9,25),'pv'),3.5);
+ for(const [m,d,target] of [[8,18,78],[9,24,70]]){
+   const base=originalDay(model,m,d),sum=base.reduce((a,b)=>a+b);
+   solar(m,d).forEach((q,i)=>assert.ok(Math.abs(q.pv/4-base[i]*target/sum)<1e-9));
+ }
+ let expected=0,actual=0;
+ for(let d=26;d<31;d++){
+   expected+=originalDay(model,9,d).reduce((a,b)=>a+b)*.82;
+   actual+=kwh(solar(9,d),'pv');
+ }
+ assert.ok(Math.abs(actual-expected)<1e-7);
+ assert.ok(Math.abs(kwh(solar(9,30),'pv')-kwh(solar(10,0),'pv'))<4);
+});
+
+test('January weather horizon, a single remaining day, and polar darkness conserve energy',()=>{
+ const model=climateModel(),{data,solar,energyCurve}=model;
+ data.forecast['2027-01-27']=75;
+ assert.ok(Math.abs(kwh(solar(0,30),'pv')-kwh(solar(1,0),'pv'))<3);
+ const last=climateModel();
+ last.data.today='2027-12-30';
+ const expected=originalDay(last,11,30).reduce((a,b)=>a+b)*.82;
+ assert.ok(Math.abs(kwh(last.solar(11,30),'pv')-expected)<1e-7);
+ const dark=energyCurve([[0,0,0],[0,0,5],[90,90,90],[0,0,0]]);
+ for(const row of dark.values)assert.ok(row.every(x=>Number.isFinite(x)&&x>=0));
+ assert.equal(dark.values[1][0],0);
+ assert.equal(dark.values[1][2],5);
+ assert.ok(Math.abs(dark.values[2].reduce((a,b)=>a+b)-270)<1e-7);
 });

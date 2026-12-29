@@ -203,11 +203,105 @@ function clockLabels(key){
 const remaining=day=>day.slice(data.completed_quarters??data.hour*4);
 let cache = {};
 
-// Integrate physical quarters. Daily horizontal radiation from the
-// archive controls the scale. Keep the climate reference independent of learning.
-function solar(m,d) {
+// Fit a cubic to cumulative monthly totals. Its slope is the daily rate.
+// Matching curvature at each boundary gives a small, diagonally dominant
+// system. A full year wraps at New Year. For a remaining part of a year,
+// start with zero curvature and join the full-year rate at the far end.
+function dailyCurve(totals, lengths, endRate=null) {
+  const n=lengths.length, wrap=endRate===null, size=wrap?n:n+1;
+  const mean=totals.map((v,i)=>v/lengths[i]);
+  const a=arr(size,()=>Array(size+1).fill(0));
+  for(let i=0;i<size;i++){
+    const row=a[i];
+    if(!wrap && i===0){
+      row[0]=2; row[1]=1; row[size]=3*mean[0];
+    }else if(!wrap && i===n){
+      row[n]=1; row[size]=endRate;
+    }else{
+      const prev=(i+n-1)%n, left=1/lengths[prev], right=1/lengths[i];
+      row[prev]+=left;
+      row[i]+=2*(left+right);
+      row[(i+1)%size]+=right;
+      row[size]=3*(left*mean[prev]+right*mean[i]);
+    }
+  }
+  for(let i=0;i<size;i++){
+    const pivot=a[i][i];
+    for(let k=i;k<=size;k++)a[i][k]/=pivot;
+    for(let j=0;j<size;j++){
+      if(j===i)continue;
+      const factor=a[j][i];
+      for(let k=i;k<=size;k++)a[j][k]-=factor*a[i][k];
+    }
+  }
+  const rates=a.map(row=>row[size]);
+  const values=lengths.map((count,m)=>{
+    const u=rates[m],v=rates[(m+1)%size],avg=mean[m];
+    const cumulative=i=>i*(u+i/count*((3*avg-2*u-v)+i/count*(u+v-2*avg)));
+    return arr(count,d=>cumulative(d+1)-cumulative(d));
+  });
+  return {values,yearStart:rates[0]};
+}
+
+// Preserve each month's potential even if a spline overshoots in polar
+// winter. Do not allocate a share to days without any usable sunlight.
+function energyCurve(source,endRate=null) {
+  const totals=source.map(row=>sum(row));
+  const curve=dailyCurve(totals,source.map(row=>row.length),endRate);
+  curve.values=curve.values.map((row,m)=>{
+    const usable=row.map((v,d)=>source[m][d]>0?cl(v):0);
+    const total=sum(usable);
+    return total>0?usable.map(v=>v*totals[m]/total):source[m];
+  });
+  return curve;
+}
+
+function buildClimatePlan(){
+  const months=data.climate?.months;
+  if(months?.length!==12 || !months.every(m=>m?.normal?.length===3 && m.normal.every(Number.isFinite)))return null;
+  const lengths=arr(12,days);
+  const weather=arr(3,k=>dailyCurve(months.map((m,i)=>m.normal[k]*lengths[i]),lengths).values);
+  const original=lengths.map((count,m)=>arr(count,d=>{
+    const {sky}=solarGeometry(m,d);
+    return sum(sky(months[m].normal),g=>sum(g))/4;
+  }));
+  // The reference ignores station learning. Only the long-range simulation
+  // uses the monthly calibration, before smoothing and exactly once.
+  const reference=energyCurve(original).values;
+  const calibrated=original.map((row,m)=>row.map(v=>v*(data.seasons?.[m]?.energy??1)));
+  const annual=energyCurve(calibrated);
+  const plan=lengths.map((count,m)=>arr(count,d=>({
+    normal:[cl(weather[0][m][d]),weather[1][m][d],cl(weather[2][m][d])],
+    ref:reference[m][d]
+  })));
+
+  // Leave history and the live forecast window intact. A partial first
+  // month contributes just the original potential of its remaining days.
+  let start=0;
+  for(let m=0,day=0;m<12;m++)for(let d=0;d<lengths[m];d++,day++){
+    const key=iso(m,d);
+    if(key<=data.today || Number.isFinite(data.forecast[key]) || data.profiles?.[key])start=day+1;
+  }
+  let first=0;
+  while(first<12 && start>=lengths[first])start-=lengths[first++];
+  if(first===12)return plan;
+  let forecast=annual.values;
+  if(first || start){
+    const rest=calibrated.slice(first);
+    rest[0]=rest[0].slice(start);
+    forecast=energyCurve(rest,annual.yearStart).values;
+  }
+  forecast.forEach((row,i)=>row.forEach((v,d)=>{
+    plan[first+i][d+(i===0?start:0)].pv=v;
+  }));
+  return plan;
+}
+
+// A balance report is immutable. Scenario sliders change dispatch and sun
+// scaling only, so all scenarios can reuse the same annual climate plan.
+let climatePlan;
+function solarGeometry(m,d) {
   const key=iso(m,d);
-  if(cache[key])return cache[key];
   const j=(Date.UTC(Y,m,d+1)-Date.UTC(Y,0,0))/864e5;
   const lat=data.latitude*rad,dec=23.44*rad*Math.sin(2*Math.PI*(j-81)/365);
   const B=2*Math.PI*(j-81)/364,eq=9.87*Math.sin(2*B)-7.53*Math.cos(B)-1.5*Math.sin(B);
@@ -220,7 +314,6 @@ function solar(m,d) {
       clear:z>0?1098*z*Math.exp(-.059/z):0};
   });
   const clearEnergy=sum(angles,a=>a.clear)/4000;
-  const climate=data.climate?.months?.[m];
   const capacity=sum(c.groups,g=>g[3]);
   const groups=c.groups.map(([n,b,a,p])=>({p,cos:Math.cos(b*rad),east:Math.sin(b*rad)*Math.sin(a*rad),
     north:Math.sin(b*rad)*Math.cos(a*rad),loss:c.temp_loss||(Math.abs(p/n-.67)<.00001 ? 0.26 : 0.35)}));
@@ -238,24 +331,41 @@ function solar(m,d) {
       });
     });
   }
-  const normal=sky(climate?.normal??[clearEnergy*.8,25,10]);
+  return {sky,clocks,groups,capacity,clearEnergy};
+}
+
+function solar(m,d) {
+  const key=iso(m,d);
+  if(cache[key])return cache[key];
+  if(climatePlan===undefined)climatePlan=buildClimatePlan();
+  const plan=climatePlan?.[m][d];
+  const {sky,clocks,groups,capacity,clearEnergy}=solarGeometry(m,d);
+  const climate=data.climate?.months?.[m];
+  const base=climate?.normal??[clearEnergy*.8,25,10];
+  // Keep the original intraday shape for measured and weather-driven days.
+  let normal=sky(plan?.pv!=null?plan.normal:base);
+  let totalDay=sum(normal,g=>sum(g))/4;
+  if(totalDay===0 && plan?.pv>0){
+    normal=sky(base);
+    totalDay=sum(normal,g=>sum(g))/4;
+  }
   const sunny=sky(climate?.sunny??[clearEnergy,25,10]);
   const weather=key>data.today?c.sun/100:1;
   const target=key<data.today?data.pv[key]:data.forecast[key];
   const profile=data.profiles?.[key];
-  const totalDay=sum(normal,g=>sum(g))/4;
   const season=data.seasons?.[m];
-  const calibration=season?.energy??1;
-  const scale=Number.isFinite(target)&&totalDay>0?target/totalDay:calibration;
+  const daily=Number.isFinite(target)?target:plan?.pv;
+  const scale=Number.isFinite(daily)&&totalDay>0?daily/totalDay:(season?.energy??1);
+  const refScale=plan && totalDay>0?plan.ref/totalDay:1;
   return cache[key]=normal.map((g,i)=>{
-    const ref=sum(g);
+    const raw=sum(g),ref=raw*refScale;
     const minute=clocks?clocks[i]:i*15;
     const slot=profile?.length===96?minute/15:i;
-    const predicted=Number.isFinite(profile?.[slot])?profile[slot]:ref*scale;
+    const predicted=Number.isFinite(profile?.[slot])?profile[slot]:raw*scale;
     const pv=Math.min(capacity,cl(predicted*weather));
     const bright=Math.min(capacity,sum(sunny[i]));
     return {minute,ref,pv,bright,expected:Math.min(capacity,bright*(season?.power??1)),
-      g:g.map((v,k)=>pv*(ref?v/ref:groups[k].p/capacity))};
+      g:g.map((v,k)=>pv*(raw?v/raw:groups[k].p/capacity))};
   });
 }
 
@@ -918,7 +1028,7 @@ function peakPanel(o,monthName){
     note('Время местное, указано начало 15-минутного интервала. Замеры могут быть неполными. Солнечный пик служит ориентиром. Длительность и заряд рассчитаны по кривой энергобаланса.|Local time marks the start of a 15-minute average. Readings may be incomplete. Sunny peaks are references. Duration and charging use the balance curve.|השעה המקומית מציינת תחילת רבע שעה. ייתכנו מדידות חסרות. שיא השמש להשוואה בלבד. משך וטעינה לפי עקומת המאזן.'))+
     panel(t('Пики за месяц|Monthly peaks|שיאים חודשיים')+' · '+monthName,
       lines(peaks)+pair('Поправка мощности|Power factor for sunny peak|מקדם כיול הספק',tune('power'))+
-      pair('Поправка суточной энергии|Daily energy adjustment|כיול אנרגיה יומית',tune('energy'))+
+      pair('Месячная поправка энергии|Monthly energy factor|מקדם אנרגיה חודשי',tune('energy'))+
       pair('Исключено дней с вероятным ограничением|Days excluded for possible curtailment|ימים שהוחרגו עקב הגבלה אפשרית',N(s.excluded||0))+
       note('Для каждой поправки нужно 3 дня измерений за этот календарный месяц любого года. До этого множитель равен 1. Прогноз интеграции уже откалиброван и используется без повторной поправки.|Each factor needs 3 days for this calendar month across years. Until then it stays at 1. The live forecast is already calibrated and is used as supplied.|לכל מקדם דרושים 3 ימים מאותו חודש על פני השנים. עד אז המקדם הוא 1. תחזית האינטגרציה כבר מכוילת ואין תיקון כפול.'));
 }
@@ -1446,7 +1556,7 @@ function render() {
       pair('Потери из-за ограничений после заряда|Remaining curtailment|קיטום שנותר',en(o.loss))+
       pair('Выгода за месяц после износа батареи|Monthly benefit after battery wear|תועלת חודשית לאחר בלאי',cash(o.net))+
       note(source+' · '+
-       t('Пик оценивается отдельно для солнечных дней. В расчёте месяца используются доступные показания выработки, прогноз и климатическая модель.|Sunny peak is a separate estimate. Monthly simulation uses available PV readings, forecast and climate model.|השיא מוערך בנפרד לימי שמש. החודש מחושב לפי מדידות ייצור זמינות, תחזית ומודל אקלים.')));
+       t('Пик оценивается отдельно для солнечных дней. При наличии архива долгосрочный прогноз плавно распределяет месячную энергию по дням до учёта ограничений. Замеры и прогноз погоды сохраняются.|Sunny peaks are estimated separately. With a weather archive, the long-range model distributes monthly energy smoothly across days before curtailment. Readings and weather forecasts stay unchanged.|שיא ההספק ביום שמש מחושב בנפרד. כאשר יש ארכיון מזג אוויר, התחזית לטווח ארוך מפזרת את האנרגיה החודשית בהדרגה בין הימים לפני מגבלות הייצור. המדידות ותחזית מזג האוויר נשמרות.')));
   }
   if([4,5,6,7,8].includes(P)) body+=wearInfo();
   if([0,3,4,6,7,8,9].includes(P))body=semNote()+body;
