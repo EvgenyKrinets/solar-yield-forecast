@@ -5,6 +5,12 @@ morning/evening power than the measurements. A uniform multiplier cannot
 correct both signs of error. The screenshots alone cannot establish whether
 the cause is shading, geometry, weather, DC/AC conversion or interpolation.
 
+## Reading the dashboard and optimization report
+
+Compare metered production with the saved forecasts for the same local day. The current estimate can include updates that were unavailable at the time of the saved forecast. Use the hourly deviations to locate the period of an error.
+
+The optimization report reuses generation and consumption inputs to compare monthly strategies. A change in modeled revenue or morning export does not measure forecast accuracy. Selecting a strategy leaves saved forecasts, meter history and calibration unchanged. The [monthly guide](README.md#как-выбрать-стратегию-на-месяц) explains the scenario comparison and its limits.
+
 ## Confirmed implementation issues addressed in 0.6.0
 
 - Recorder samples were averaged by count, biasing results toward times with

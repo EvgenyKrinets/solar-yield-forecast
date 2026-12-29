@@ -48,6 +48,16 @@ node --test tests/browser-webkit.cjs
 
 The WebKit suite loads the bundled card and balance page with mock Home Assistant data. It uses Playwright's iPhone 14 device profiles, taps and synthetic pointer and multi-touch events. Report physical iPhone results separately. Check Safari and Home Assistant Companion for native scrolling, pinch and pan, rotation, safe areas and returning from Energy balance in Russian, English and Hebrew.
 
+### Dashboard and optimization checks
+
+- Keep the two copies of `solar-comparison-card.js` byte-identical. Check the bundled and manually installed card.
+- Verify the desktop sidebar, the mobile drawer, keyboard focus, Escape and More. Switch language and theme within a report. Check Hebrew layout and the time axis separately.
+- Check that a non-admin can still view the forecast and that losing admin access closes the report. Use synthetic data for screenshots.
+- Check the 14 ranked scenarios, ties at the displayed precision, monthly reset and refresh, battery wear and the export priority in watts. Verify the model selection sends no commands to the inverter.
+- Keep the morning sales table distinct from the strategy ranking. Reconcile the modeled intervals with the monthly energy total.
+
+### Tariff reference
+
 For tariff changes, use a trusted local checkout of Sungrow Energy Manager 4.2.1.
 The standalone comparison covers every elapsed minute of 2027 in Asia/Jerusalem,
 including both clock transitions. The CI reference is pinned to the release commit.

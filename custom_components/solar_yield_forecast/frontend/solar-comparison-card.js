@@ -134,6 +134,11 @@ const solarPowerPoint = p => p?.power_w != null && Number.isFinite(Date.parse(p.
   && Number.isFinite(Number(p.power_w)) && Number(p.power_w) >= 0;
 
 const SOLAR_TEXT = [
+ ['Мощность станции','Plant power','הספק המערכת'],
+ ['За период','Period totals','סיכום לתקופה'],
+ ['По счётчику','Meter reading','לפי מונה'],
+ ['Оценка за день','Full-day estimate','הערכה יומית'],
+
  ['Текущий пересчёт','Current estimate','חישוב נוכחי'],
  ['Отклонения по часам','Hourly deviations','סטיות לפי שעה'],
  ['Локальное время','Local time','זמן מקומי'],
@@ -215,16 +220,141 @@ function solarTranslateDOM(root, language) {
     for(const attr of ['title','aria-label'])if(el.hasAttribute(attr))el.setAttribute(attr,solarTranslate(el.getAttribute(attr),language));
   }
 }
+function solarPlotWidth(card){
+  const outer=Math.round(card.getBoundingClientRect().width||850);
+  const inset=card.hasAttribute?.('embedded')&&!card.hasAttribute('expanded')?0:32;
+  return outer-inset-(outer-inset<=690?18:32);
+}
 function solarIcon(name){
   const paths={
     back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
     expand:'M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6',
-    shrink:'M9 3v6H3M21 9h-6V3M3 15h6v6M15 21v-6h6',
-    balance:'M12 3v17M7 21h10M3 6h18M6 6l-4 9h8zM18 6l-4 9h8z',
-    settings:'M3 6h5m4 0h9M3 18h10m4 0h4M8 3h4v6H8zM13 15h4v6h-4z'
+    shrink:'M9 3v6H3M21 9h-6V3M3 15h6M15 21v-6h6M9 15v6',
+    settings:'M3 6h5m4 0h9M3 18h10m4 0h4M8 3h4v6H8zM13 15h4v6h-4z',
+    curve:'M3 18V5m0 14h18M6 14c4 0 3-8 7-8s3 7 8 7',
+    sun:'M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+    moon:'M20.9 14a9 9 0 0 1-11-11A9.2 9.2 0 1 0 20.9 14Z',
+    globe:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z',
+    menu:'M3 6h18M3 12h18M3 18h18',close:'M5 5l14 14M19 5L5 19',rail:'M3 4h18v16H3zM9 4v16',
+    more:'M5 12h.1M12 12h.1M19 12h.1',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2M4 14a8 8 0 0 0 15 2',
+    grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    export:'M4 7h16l-4-4M20 17H4l4 4',
+    cloud:'M6 18a4 4 0 0 1 0-8 6 6 0 0 1 11.5 0A4 4 0 1 1 18 18Z',
+    wallet:'M4 5h14v4M4 5a2 2 0 0 0 0 4h17v11H5a2 2 0 0 1-2-2V7m18 6h-6v3h6',
+    battery:'M2 6h18v12H2zM23 10v4M12 9l-3 3h4l-3 3',
+    trend:'M3 19h18M4 14l5-5 4 3 7-8M15 4h5v5',
+    optimize:'M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l8-8M16 8V4l4-2v2h2l-2 4Z',
+    tariff:'M3 4h18v16H3zM3 10h18M10 10v10M7 7h.1M14 15h3',
+    bill:'M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6M9 12h6',
+    clock:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2',
+    sunrise:'M2 18h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v5M9 6l3-3 3 3M3 10l2 2m14 0 2-2',
+    info:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 11v5m0-9v.5',
+    reset:'M4 4v6h6M4 10a8 8 0 1 1 1 7',
+    calendar:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2M8 17h2'
   };
   return '<svg class="ui-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[name]+'"/></svg>';
 }
+
+const SOLAR_UI=`/* One set of surfaces, control states, metrics and table rules for all three roots. */
+.syf {
+  --bg:#f5f7fb; --card:#fff; --ink:#16253d; --mut:#586983; --line:#e0e6ef;
+  --soft:#f1f4f9; --a:#2556c3; --t:#eaf1ff; --good:#087e67; --gold:#9d5f0b; --red:#b33546;
+  --primary:#295cd2; --shadow:0 2px 4px #122f5904,0 5px 16px #122f5903;
+  --radius:17px; --gutter:clamp(16px,2.35vw,36px); --space:18px;
+  color-scheme:light; color:var(--ink); background:var(--bg);
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,Arial,sans-serif;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere; -webkit-font-smoothing:antialiased;
+  -webkit-text-size-adjust:100%; text-size-adjust:100%;
+}
+.syf.dark {
+  color-scheme:dark; --bg:#0e1522; --card:#172132; --ink:#edf3ff; --mut:#aabbd1;
+  --line:#2b3a50; --soft:#202e43; --a:#a4c2ff; --t:#223962;
+  --good:#5ad9b6; --gold:#fdc476; --red:#ff9fa8; --shadow:none;
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-weight:650;line-height:1.3;letter-spacing:-.028em;text-wrap:balance;color:var(--ink)}
+h1{font-size:clamp(21px,2vw,29px)}
+h2,h3{font-size:18px}
+p,small,footer,.small,.mut{color:var(--mut)}
+p{line-height:1.65;margin-block:10px}
+small,footer,.small{font-size:13px;line-height:1.55}
+small{display:block}
+button,input,select,summary,.day{
+  font:inherit; color:var(--ink); min-block-size:44px; min-inline-size:44px; max-inline-size:100%;
+  cursor:pointer; -webkit-tap-highlight-color:transparent; touch-action:manipulation;
+}
+button,input,select{
+  background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 13px;
+  font-weight:550; transition:background-color .16s,border-color .16s,color .16s,box-shadow .16s;
+}
+input{cursor:text}
+input[type=date]{direction:ltr}
+button svg, .ui-icon{vertical-align:middle;flex:none}
+button:disabled{opacity:.45;cursor:default}
+@media(hover:hover){
+ button:not(:disabled):not(.on):hover,select:hover,summary:hover,.day:hover{background:var(--soft);color:var(--a)}
+ input:hover{border-color:var(--mut)}
+}
+button:active:not(:disabled){box-shadow:inset 0 0 0 2px var(--a)}
+button.on,.primary{background:var(--primary);border-color:var(--primary);color:white}
+:focus-visible{outline:3px solid var(--a);outline-offset:-3px}
+summary{padding:11px 4px;font-weight:600;line-height:1.55;color:var(--mut);border-radius:8px}
+summary::marker{color:var(--a)}
+details[open]>summary{color:var(--ink)}
+section,.surface,.yield-kpi{
+  min-width:0;border:1px solid var(--line);border-radius:var(--radius);background:var(--card);
+  box-shadow:var(--shadow);padding:clamp(16px,1.65vw,24px);
+}
+.grid,.yield-summary{display:grid;gap:var(--space);grid-template-columns:repeat(4,minmax(0,1fr))}
+.metric,.yield-kpi{
+  min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:9px;
+  padding:clamp(14px,1.4vw,21px);--tone:var(--a);text-align:start;
+}
+.metric .row,.kpi-top{display:flex;align-items:center;justify-content:space-between;gap:7px;font-size:14px;font-weight:550;line-height:1.35;color:var(--mut)}
+.metric .row svg,.kpi-top svg{
+  width:34px;height:34px;padding:7px;border-radius:11px;color:var(--tone);
+  background:color-mix(in srgb,var(--tone) 9%,var(--card));flex:none;
+}
+.metric>strong,.yield-kpi>b{font-size:clamp(27px,2.48vw,38px);font-weight:650;letter-spacing:-.045em;line-height:1.18;align-self:flex-start;max-width:100%}
+.metric strong small,.yield-kpi b small{display:inline;font-size:14px;font-weight:500;letter-spacing:0}
+.metric>small,.yield-kpi time,.yield-kpi>span{color:var(--mut);font-size:13px;line-height:1.45}
+.metric>small{margin-block-start:auto}
+table{width:100%;border-collapse:collapse;text-align:end;line-height:1.45}
+th,td{text-align:end;padding:13px 10px;border-bottom:1px solid var(--line);font-size:14px}
+th{font-size:13px;color:var(--mut);font-weight:600;background:var(--soft)}
+td:first-child,th:first-child{text-align:start}
+tbody tr:hover,tr.sel{background:var(--t)}
+tbody tr:last-child td{border-bottom:0}
+.scroll,.hourly-scroll,.data-table{container-type:inline-size;margin-block-start:14px}
+@container(max-width:760px){
+ table,tbody,tr{display:block}
+ thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ tbody tr{border:1px solid var(--line);border-radius:12px;padding:4px 12px;margin-block-end:10px}
+ tbody :is(td,th),tbody :is(td,th):first-child{display:flex;align-items:center;gap:8px;justify-content:space-between;text-align:end;white-space:normal;padding:9px 0;border-block-end:1px solid var(--line)}
+ tbody :is(td,th):last-child{border:0}
+ tbody :is(td,th)::before{content:attr(data-label);flex:1 1 45%;text-align:start;color:var(--mut);font-size:13px}
+ tbody :is(td,th):first-child{color:var(--a);font-weight:650;background:transparent}
+}
+.tip,.chart-tooltip{
+  z-index:10;background:#14223a;color:white;pointer-events:none;
+  border-radius:12px;box-shadow:0 12px 32px #0016372a;font-size:13px;line-height:1.7;
+  max-width:100%;padding:12px 16px;letter-spacing:0;
+}
+@media(max-width:700px){
+ .syf{--radius:14px;--space:12px;--gutter:12px}
+ h2,h3{font-size:17px}
+ input,select{font-size:16px}
+ .metric,.yield-kpi{padding:13px;gap:6px}
+ .metric .row,.kpi-top{font-size:13px}
+ .metric .row svg,.kpi-top svg{width:26px;height:26px;padding:5px;border-radius:8px}
+ .metric>strong,.yield-kpi>b{font-size:clamp(22px,5.9vw,28px)}
+ .metric strong small,.yield-kpi b small{font-size:12px}
+ .metric>small,.yield-kpi time,.yield-kpi>span{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+`;
 class SolarComparisonCard extends HTMLElement {
   connectedCallback() {
     this._resizeObserver = new ResizeObserver(([entry]) => {
@@ -261,6 +391,7 @@ class SolarComparisonCard extends HTMLElement {
   set hass(hass) {
     const previous = this._hass;
     this._hass = hass;
+    if(!this.hasAttribute('embedded'))this._dark=!!hass.themes?.darkMode;
     if (!this._root) return;
     const today=solarDay(new Date(),this._timeZone());
     if(!previous)this._selected=today;
@@ -268,10 +399,16 @@ class SolarComparisonCard extends HTMLElement {
       this._date = today;
       this._fetch();
     }
-    if (!previous || previous.language!==hass.language || previous.locale?.language!==hass.locale?.language || [this.config.forecast_entity, this.config.day_forecast_entity, this.config.diagnostic_entity].some(id => previous.states[id] !== hass.states[id])) this._render();
+    if (!previous || previous.themes?.darkMode!==hass.themes?.darkMode || previous.language!==hass.language || previous.locale?.language!==hass.locale?.language || [this.config.forecast_entity, this.config.day_forecast_entity, this.config.diagnostic_entity].some(id => previous.states[id] !== hass.states[id])) this._render();
   }
   _timeZone(){
     return this.config?.time_zone||this._hass?.states?.[this.config?.day_forecast_entity]?.attributes?.site_configuration?.time_zone||this._hass?.config?.time_zone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+  }
+  _chooseLanguage(value){
+    this._chosenLanguage=value;
+    try{localStorage.setItem('solar-yield-language',value);}catch{}
+    this._render();
+    this.dispatchEvent(new CustomEvent('solar-language-changed',{bubbles:true,composed:true}));
   }
   _languageChoice(){
     if(this._chosenLanguage)return this._chosenLanguage;
@@ -353,7 +490,7 @@ class SolarComparisonCard extends HTMLElement {
     this._series=series;
     const visibleOriginals=this._hideOriginal?[]:this._originalSeries;
     const max=Math.max(1000,...series.flat().map(p=>p[1]),...visibleOriginals.flatMap(([,line])=>line.map(p=>p[1])))*1.08;
-    const W=Math.max(240,Math.round(this.getBoundingClientRect().width||850)-32),H=this.config?.size==='compact'?260:350,l=52,r=26,t=28,b=40;
+    const W=Math.max(240,solarPlotWidth(this)),H=this.config?.size==='compact'?260:350,l=52,r=26,t=28,b=40;
     this._plotGeometry={W,H,l,r,t,b};
     const [lo,hi]=this._view;
     const xx=x=>l+(W-l-r)*(x-lo)/(hi-lo);
@@ -361,15 +498,15 @@ class SolarComparisonCard extends HTMLElement {
     let svg='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Мощность вчера, сегодня и прогноз">';
     for(let i=0;i<=4;i++){
       const y=max*i/4,py=yy(y);
-      svg+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+py+'" y2="'+py+'" stroke="#88929a" opacity=".20"/>';
+      svg+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+py+'" y2="'+py+'" stroke="currentColor" opacity=".16" stroke-dasharray="3 4"/>';
       svg+='<text x="'+(l-8)+'" y="'+(py+4)+'" text-anchor="end" fill="currentColor" font-size="13">'+(y/1000).toFixed(1)+'</text>';
     }
     svg+='<text x="'+l+'" y="14" fill="currentColor" font-size="12">кВт</text>';
     for(let h=lo;h<=hi+.001;h+=(hi-lo)/(W<540?4:8))svg+='<text x="'+xx(h)+'" y="'+(H-14)+'" text-anchor="middle" fill="currentColor" font-size="13">'+solarTimeLabel(h)+'</text>';
-    svg+='<defs><clipPath id="plot-clip"><rect x="'+l+'" y="'+t+'" width="'+(W-l-r)+'" height="'+(H-t-b)+'"/></clipPath></defs><g clip-path="url(#plot-clip)">';
-    const colors=['#3478f6','#ff9e3d','#16a06a'];
+    svg+='<defs><linearGradient id="solar-area" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#5384ff" stop-opacity=".30"/><stop offset="1" stop-color="#5384ff" stop-opacity=".025"/></linearGradient><clipPath id="plot-clip"><rect x="'+l+'" y="'+t+'" width="'+(W-l-r)+'" height="'+(H-t-b)+'"/></clipPath></defs><g clip-path="url(#plot-clip)">';
+    const colors=['#8194ad','#3264db','#11977d'];
     series.forEach(line=>line.sort((a,b)=>a[0]-b[0]));
-    if(this._visible[1] && actual[1].length)svg+='<path class="today-area" d="'+solarSmoothPath(actual[1],xx,yy,this.config.smooth!==false,0)+'" fill="'+colors[1]+'" fill-opacity="0.22" stroke="none"/>';
+    if(this._visible[1] && actual[1].length)svg+='<path class="today-area" d="'+solarSmoothPath(actual[1],xx,yy,this.config.smooth!==false,0)+'" fill="url(#solar-area)" stroke="none"/>';
     series.forEach((line,i)=>{
       if(!line.length)return;
       if(i<2)for(let j=1;j<line.length;j++){
@@ -406,9 +543,12 @@ class SolarComparisonCard extends HTMLElement {
       const delta=this._selected<today&&actual!=null&&snapshot.kwh!=null?actual-snapshot.kwh:null;
       const date=Date.parse(snapshot.recorded_at);
       const difference=delta===null?'':`<span>Факт − прогноз <bdi>${signed(delta)} кВт·ч${actual>0?' / '+signed(100*delta/actual)+'%':''}</bdi></span>`;
-      return `<div class="yield-kpi fixed-kpi" style="color:${SOLAR_SNAPSHOTS[kind].color}"><span>${SOLAR_SNAPSHOTS[kind].label} · кВт·ч</span><b>${fmt(snapshot.kwh)}</b><time${Number.isFinite(date)?' datetime="'+new Date(date).toISOString()+'"':''}>${Number.isFinite(date)?esc(issued.format(date)):'—'}</time>${difference}</div>`;
+      return `<div class="yield-kpi fixed-kpi ${kind}"><div class="kpi-top">${SOLAR_SNAPSHOTS[kind].label}${solarIcon(kind==='morning'?'sunrise':'clock')}</div><b>${fmt(snapshot.kwh)} <small>кВт·ч</small></b><time${Number.isFinite(date)?' datetime="'+new Date(date).toISOString()+'"':''}>${Number.isFinite(date)?esc(issued.format(date)):'—'}</time>${difference}</div>`;
     });
-    return `<div class="summary yield-summary"><div class="yield-kpi actual-kpi"><span>Выработка · кВт·ч</span><b>${fmt(actual)}</b></div>${items.join('')}</div>${current!==null?'<div class="live-estimate">Текущий пересчёт <b>'+fmt(current)+' кВт·ч</b></div>':''}<div class="snapshot-info">${items.length?'Разница в процентах рассчитана от факта.':'Нет сохранённого первоначального прогноза. Исторический пересчёт не заменяет исходный прогноз.'}</div>`;
+    return `<div class="summary yield-summary">
+      <div class="yield-kpi actual-kpi"><div class="kpi-top">Выработка${solarIcon('sun')}</div><b>${fmt(actual)} <small>кВт·ч</small></b><span>${actual==null?'—':'По счётчику'}</span></div>
+      ${current!==null?'<div class="yield-kpi live-estimate"><div class="kpi-top">Текущий пересчёт'+solarIcon('curve')+'</div><b>'+fmt(current)+' <small>кВт·ч</small></b><span>Оценка за день</span></div>':''}
+      ${items.join('')}</div><div class="snapshot-info">${items.length?(this._selected<today?'Разница в процентах рассчитана от факта.':''):'Нет сохранённого первоначального прогноза. Исторический пересчёт не заменяет исходный прогноз.'}</div>`;
   }
   _hourlyComparison(){
     const tz=this._timeZone();
@@ -449,7 +589,7 @@ class SolarComparisonCard extends HTMLElement {
     const summary=attrs.forecast_ledger_summary?.[kind+'_'+days]||{};
     const fmt=v=>v!=null&&Number.isFinite(Number(v))?Number(v).toFixed(1):'—';
     const controls='<div class="accuracy-controls"><div role="group" aria-label="Интервал">'+[7,30].map(n=>'<button data-accuracy-days="'+n+'" aria-pressed="'+(n===days)+'">'+n+' дней</button>').join('')+'</div><div role="group" aria-label="Прогноз">'+[['day_ahead','Накануне'],['morning','Утром']].map(([k,label])=>'<button data-cohort="'+k+'" aria-pressed="'+(kind===k)+'">'+label+'</button>').join('')+'</div></div>';
-    const table=rows.length?'<p>Ошибка: <b>'+fmt(summary.wape_percent)+'%</b> · Смещение: '+(summary.bias_percent>0?'+':'')+fmt(summary.bias_percent)+'% · Дней: '+(summary.samples||0)+'</p><div style="overflow-x:auto"><table><thead><tr><th>Дата</th><th>Прогноз</th><th>Факт</th><th>Факт − прогноз</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><button data-open-day="'+esc(r.date)+'">'+esc(r.date)+'</button></td><td>'+fmt(r.kwh)+'</td><td>'+fmt(r.actual_kwh)+'</td><td>'+fmt(r.deviation_kwh)+' кВт·ч / '+fmt(r.deviation_percent)+'%</td></tr>').join('')+'</tbody></table></div>':'<p class="accuracy-empty">Нет данных за выбранный период.</p><p class="small">Выберите другой период или время составления прогноза.</p>';
+    const table=rows.length?'<p>Ошибка: <b>'+fmt(summary.wape_percent)+'%</b> · Смещение: '+(summary.bias_percent>0?'+':'')+fmt(summary.bias_percent)+'% · Дней: '+(summary.samples||0)+'</p><div class="data-table"><table><thead><tr><th>Дата</th><th>Прогноз</th><th>Факт</th><th>Факт − прогноз</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><button data-open-day="'+esc(r.date)+'">'+esc(r.date)+'</button></td><td>'+fmt(r.kwh)+'</td><td>'+fmt(r.actual_kwh)+'</td><td>'+fmt(r.deviation_kwh)+' кВт·ч / '+fmt(r.deviation_percent)+'%</td></tr>').join('')+'</tbody></table></div>':'<p class="accuracy-empty">Нет данных за выбранный период.</p><p class="small">Выберите другой период или время составления прогноза.</p>';
     return '<section><h3>Точность первоначального прогноза</h3>'+controls+table+'<details class="chart-help"><summary>Как читать показатели</summary><p>Ошибка — сумма абсолютных отклонений, делённая на суммарную фактическую выработку.</p><p>Смещение учитывает знак разницы между прогнозом и фактом. Положительное смещение означает завышенный прогноз.</p><p>Сравниваются только завершённые дни с известным итогом.</p><p>Обновление модели не меняет сохранённые прогнозы.</p></details></section>';
   }
   _render(){
@@ -468,137 +608,133 @@ class SolarComparisonCard extends HTMLElement {
     for(let el=this;el;el=el.parentElement||el.getRootNode()?.host){scroll.push([el,el.scrollLeft,el.scrollTop]);}
     const template=document.createElement('template');
     template.innerHTML=`
-      <style>
-      :host{display:block;color:var(--primary-text-color,#263238);font-family:var(--ha-font-family-body,Roboto,system-ui,-apple-system,"Segoe UI",sans-serif);font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums}
-      ha-card{display:block;box-sizing:border-box;padding:16px;overflow:hidden;container-type:inline-size}
-      :host{width:100%;min-width:0}
-      .bars{min-width:0}
-      h3{margin:0 0 12px;font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-.2px}
-      .legend{display:flex;gap:20px;flex-wrap:wrap;font-size:14px;color:var(--secondary-text-color,#59656e);margin-bottom:12px}
-      .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
-      .chart-wrap{position:relative;max-width:100%;width:100%;overflow:visible}
-      svg{width:100%;height:auto;display:block;color:var(--secondary-text-color,#59656e)}
-      .chart-tooltip{position:absolute;z-index:10;pointer-events:none;background:var(--card-background-color,#fff);color:var(--primary-text-color,#263238);box-shadow:0 4px 18px #0002;border:1px solid var(--divider-color,#dde2e5);border-radius:10px;padding:12px 16px;font-size:14px;line-height:1.6;display:none;white-space:nowrap;max-width:100%;box-sizing:border-box}
-      .chart-tooltip>b{display:block;margin-bottom:4px;font-weight:600}
-      .bars{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px;align-items:end;height:160px;margin-top:16px}
-      .bars.month{height:auto;row-gap:20px}.bars.month .day{height:150px}
-      .day{display:flex;flex-direction:column;align-items:center;justify-content:end;height:100%;gap:8px;font-size:12px}
-      .day>b{font-size:14px;font-weight:600}
-      .day>span{color:var(--secondary-text-color,#59656e)}
-      .bar{width:100%;max-width:54px;background:#18a58c;border-radius:5px 5px 0 0;min-height:2px}.day.ensemble .bar{opacity:.68;background:repeating-linear-gradient(135deg,#18a58c 0 6px,#50b9a7 6px 10px)}
-      .small{font-size:12px;line-height:1.6;color:var(--secondary-text-color,#59656e);margin:20px 0 0}
-      .more{margin-top:20px;font-size:18px}
-      .forecast-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:20px}.forecast-head .more{margin:0}
-      .forecast-range{display:flex;gap:4px;background:var(--secondary-background-color,#f6f6f6);border-radius:22px;padding:2px;flex:none}.forecast-range button{min-height:36px;padding:5px 10px;font-size:12px}.forecast-range button[aria-pressed=true]{background:var(--card-background-color,#fff);box-shadow:0 1px 4px #0002;font-weight:600}
-      .unit{font-size:13px;font-weight:400;color:var(--secondary-text-color,#59656e);white-space:nowrap}
-      @container(max-width:540px){h3{font-size:18px}.bars{gap:8px;grid-template-columns:repeat(4,minmax(0,1fr));height:auto;row-gap:20px}.day{height:150px}.chart-tooltip{white-space:normal}}
-      button{font:inherit;cursor:pointer;color:inherit;border:0;background:transparent;min-height:44px;border-radius:24px;padding:8px 14px}
-      button:focus-visible,input:focus-visible{outline:2px solid #ff8800;outline-offset:2px}
-      .periods{display:flex;gap:6px;overflow:auto;margin:12px 0;border-bottom:1px solid var(--divider-color,#eee);padding-bottom:12px}
-      .periods button{white-space:nowrap;background:var(--secondary-background-color,#f6f6f6)}
-      .periods button[aria-pressed=true]{background:#ff880018;color:#f58200;font-weight:600}
-      .date-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0}
-      .date-nav input{font:inherit;color:inherit;background:transparent;border:0;max-width:65%;text-align:center}
-      .tools{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}.tools button{font-size:13px}
-      .chart-wrap{touch-action:pan-y}.chart-wrap.zoomed{touch-action:none}
-      .legend{margin:16px 0;gap:8px}.legend button[hidden]{display:none}.legend button{display:flex;align-items:center;gap:8px;padding:6px}
-      .toggle{width:34px;height:20px;border-radius:12px;background:var(--series);position:relative}.toggle:after{content:'';position:absolute;width:16px;height:16px;top:2px;right:2px;background:white;border-radius:50%}
-      [aria-pressed=false] .toggle{background:#aaa}[aria-pressed=false] .toggle:after{right:16px}
-      :host([expanded]){position:fixed;inset:0;z-index:1000;background:var(--card-background-color,white);overflow:auto}
-      .tools label{min-width:0;max-width:100%}.history-mode{display:block;max-width:100%;min-height:36px;font:inherit;background:var(--card-background-color,white);color:inherit;border:1px solid var(--divider-color,#ddd);border-radius:8px}.summary{display:flex;flex-wrap:wrap;gap:16px;font-size:16px;margin:12px 0}.empty{text-align:center;padding:20px;color:var(--secondary-text-color,#777)}
-      ha-card{border:0;border-radius:0;box-shadow:none;padding:24px 16px;background:var(--card-background-color,#fff)}
-      ha-card>h3{font-size:22px;margin-bottom:20px;color:var(--primary-text-color,#242424)}
-      .periods{gap:10px;padding-bottom:16px;margin:0 -4px 20px}
-      .periods button{padding:10px 20px;min-height:46px;background:var(--secondary-background-color,#f7f7f7);font-size:15px}
-      .periods button[aria-pressed=true]{color:#f58220;background:#fff3e7}
-      .date-nav{margin:12px 0 22px}.date-nav input{font-size:20px;font-weight:500}.date-nav button{font-size:22px;color:var(--secondary-text-color,#666)}
-      .yield-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px;margin:24px 0 12px;text-align:center}
-      .yield-kpi{display:flex;flex-direction:column;justify-content:center;gap:8px;min-width:0;padding:0 12px}
-      .hourly-scroll{overflow-x:auto}
-      .yield-kpi span{font-size:14px;line-height:1.4}.yield-kpi b{font-size:clamp(32px,6vw,58px);line-height:1.2;font-weight:750;letter-spacing:-1px}
-      .actual-kpi{color:#f58220}.fixed-kpi{color:#344da1}.live-estimate{text-align:center;font-size:13px;color:var(--secondary-text-color,#777);margin:18px 0}
-      .snapshot-info{font-size:12px;color:var(--secondary-text-color,#777);margin-bottom:24px}.snapshot-info .small{margin:8px 0}
-      .tools{margin:8px 0}.tools button{color:var(--secondary-text-color,#777)}
-      .chart-wrap{margin-top:24px}.legend{gap:8px 16px;margin:20px 0 28px}.legend button{min-height:44px;font-size:14px;color:var(--primary-text-color,#292929)}
-      .toggle{width:40px;height:24px;flex:none;border-radius:20px}.toggle:after{width:20px;height:20px;right:2px;top:2px}[aria-pressed=false] .toggle:after{right:18px}
-      .forecast-head,section{border-top:1px solid var(--divider-color,#eee);padding-top:24px;margin-top:28px}section h3{font-size:18px}
-      th,td{padding:10px 8px;border-bottom:1px solid var(--divider-color,#eee);font-size:12px;white-space:nowrap}th{font-weight:500;color:var(--secondary-text-color,#777)}
-      .period-comparison{margin:20px 0 8px;padding:16px;background:var(--secondary-background-color,#fafafa);border-radius:8px;line-height:1.7}
-      @container(max-width:540px){ha-card{padding:18px 12px}.yield-kpi{padding:0 6px}.yield-kpi span{font-size:12px}.date-nav input{font-size:18px}}
-      .language-bar{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:12px;margin-bottom:12px}.language-picker{font:inherit;color:inherit;background:var(--card-background-color,white);border:1px solid var(--divider-color,#ddd);border-radius:8px;min-height:36px;padding:4px 8px}
-      .accuracy-controls{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}.accuracy-controls>div{display:flex;border-radius:24px;background:var(--secondary-background-color,#f6f6f6);padding:3px}.accuracy-controls button[aria-pressed=true]{background:#fff0df;color:#e87516;font-weight:600}.accuracy-controls button[aria-pressed=false]{opacity:.7}.accuracy-empty{color:var(--secondary-text-color,#777)}
-      .chart-help{margin:20px 0;font-size:12px;line-height:1.7;color:var(--secondary-text-color,#777)}summary{cursor:pointer}table{width:100%;text-align:end;border-collapse:collapse}.yield-summary{direction:inherit}svg,input[type=date]{direction:ltr}
-      ha-card{--accent:#006e61;--soft:#e2f5ef;--edge:var(--divider-color,#dae4e9);--hint:var(--secondary-text-color,#506579);border:1px solid var(--edge);border-radius:18px;padding:clamp(12px,2vw,24px);overflow-wrap:anywhere}
-      ha-card *{box-sizing:border-box}
-      ha-card :is(button,select,input,summary,.day){min-width:44px;min-height:44px;max-width:100%}
-      ha-card :is(input,select){font-size:16px}
-      ha-card :focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
-      ha-card button,.day{transition:background-color .16s,box-shadow .16s;border-radius:10px;cursor:pointer}
-      ha-card button:hover,.day:hover{box-shadow:inset 0 0 0 1px var(--accent)}
-      ha-card button:disabled{opacity:.45;cursor:default;box-shadow:none}
-      ha-card summary{padding:11px 0}
-      .language-bar,.forecast-head,.accuracy-controls>div{flex-wrap:wrap}
-      .language-bar,.chart-help,.snapshot-info,.small,.tools button,.accuracy-empty,th{font-size:14px;color:var(--hint)}
-      .language-picker,.history-mode,.tools input{border:1px solid var(--edge);background:var(--card-background-color,#fff);color:inherit;padding:6px 10px;border-radius:10px}
-      .periods{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;overflow:visible;margin:0 0 14px}
-      .periods button{padding:6px;white-space:normal;overflow-wrap:anywhere;font-size:14px}
-      .periods button[aria-pressed=true],.forecast-range button[aria-pressed=true],.accuracy-controls button[aria-pressed=true]{background:var(--accent);color:white}
-      .accuracy-controls button[aria-pressed=false]{opacity:1}
-      .date-nav{max-width:410px;margin:8px auto}
-      .date-nav button,.tools button{background:var(--secondary-background-color,#eff4f7);padding:8px;display:grid;place-items:center;color:inherit}
-      .tools{gap:8px;justify-content:center}
-      svg.ui-icon{width:20px;height:20px;color:inherit;display:inline-block;vertical-align:middle}
-      .chart-tooltip svg.ui-icon{width:10px;height:10px}
-      .date-nav:dir(rtl) svg{transform:scaleX(-1)}
-      .yield-kpi{background:var(--secondary-background-color,#f2f6f8);padding:16px 10px;border-radius:14px;border:1px solid var(--edge)}
-      .yield-kpi b{font-size:clamp(28px,4vw,44px)}
-      .yield-kpi.actual-kpi{background:var(--soft);color:var(--accent);border-color:transparent}
-      .yield-kpi.fixed-kpi :is(span,time){color:var(--primary-text-color,#263238)}
-      .legend button{text-align:start;line-height:1.35}
-      .forecast-range,.accuracy-controls>div{gap:8px;border-radius:12px;max-width:100%}
-      .forecast-range button{font-size:14px}
-      .chart-tooltip{white-space:normal}
-      .chart-help{margin:12px 0}
-      .bar{background:var(--accent)}
-      :host([expanded]){padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-      @container(max-width:700px){
-        .periods{grid-template-columns:repeat(3,minmax(0,1fr))}
-        .bars,.bars.month{grid-template-columns:repeat(4,minmax(0,1fr));height:auto;row-gap:16px}
-        .bars .day{height:158px}
-        .forecast-head{align-items:start}
-        .installed-version{flex-basis:100%}
-        table,tbody,tr{display:block}
-        thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-        tbody tr{border:1px solid var(--edge);border-radius:12px;padding:8px;margin:8px 0}
-        tbody :is(th,td){display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 2px;font-size:14px;white-space:normal}
-        tbody :is(th,td)::before{content:attr(data-label);text-align:start;color:var(--hint);flex:1}
-      }
-      @container(max-width:310px){.periods,.bars,.bars.month{grid-template-columns:repeat(2,minmax(0,1fr))}.tools label{display:grid}.date-nav input{min-width:0;flex:1;font-size:16px}}
-      @media(prefers-reduced-motion:reduce){ha-card *{transition:none!important}}
-      .dense-chart{max-height:360px;overflow:auto;display:grid;gap:8px;margin-top:12px;padding:2px}
-      .dense-chart button{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:8px;padding:8px;background:var(--secondary-background-color,#f2f6f8);text-align:start;font-size:13px}
-      .dense-chart .series{display:grid;gap:4px}
-      .dense-chart .series span{display:flex;align-items:center;gap:6px}
-      .dense-chart i{height:6px;border-radius:3px;flex-shrink:1}
-      .dense-chart bdi{font-weight:500}
-      @container(min-width:260px) and (max-width:310px){.periods{grid-template-columns:repeat(3,minmax(0,1fr))}}
-      @media(prefers-color-scheme:dark){.yield-kpi.fixed-kpi b{color:var(--primary-text-color,#263238)}}
-      </style><ha-card lang="${this._language()}" dir="${this._language()==='he'?'rtl':'ltr'}"><div class="language-bar"><span class="installed-version" style="margin-inline-end:auto">Версия интеграции: ${esc(todayForecast?.attributes?.integration_version||diagnostics?.integration_version||'—')}</span><label for="solar-language">Язык</label><select id="solar-language" class="language-picker" aria-label="Язык">${[['auto','Авто'],['ru','Русский'],['en','English'],['he','עברית']].map(([k,label])=>'<option value="'+k+'" '+(this._languageChoice()===k?'selected':'')+'>'+label+'</option>').join('')}</select></div><h3 ${this.config.title!=='Солнечные панели'?'data-user-title':''}>${esc(this.config.title)}</h3>
-      <div class="periods">${[['day','День'],['week','Неделя'],['month','Месяц'],['year','Год'],['range','Интервал'],['all','Всё время']].map(([key,label])=>`<button data-period="${key}" aria-pressed="${this._period===key}">${label}</button>`).join('')}</div>
-      <div class="date-nav"><button data-step="-1" aria-label="Предыдущий период" ${['all','range'].includes(this._period)?'disabled':''}>${solarIcon('back')}</button><input aria-label="Выбрать дату" type="date" value="${this._selected}"><button data-step="1" aria-label="Следующий период" ${['all','range'].includes(this._period)?'disabled':''}>${solarIcon('next')}</button></div>
+      <style>${SOLAR_UI}
+:host{display:block;min-width:0;width:100%}
+:host([hidden]){display:none}
+:host([expanded]){position:fixed;inset:0;z-index:1000;height:100dvh;overflow:auto;background:var(--card-background-color,#fff)}
+ha-card.syf{display:block;container-type:inline-size;border:0;box-shadow:none;border-radius:0;padding:16px}
+:host([embedded]) ha-card.syf{padding:0}
+:host([expanded]) ha-card.syf{padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));min-height:100%}
+:host([embedded]) :is(.language-bar,.standalone-title){display:none}
+.language-bar,.forecast-head,.accuracy-controls,.tools,.date-nav,.legend,.periods,.forecast-range,.accuracy-controls>div,.chart-title,.filter-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.language-bar{font-size:13px;color:var(--mut);margin-bottom:14px}
+.standalone-title{font-size:22px;margin-bottom:18px}
+.filter-row,.chart-title,.forecast-head{justify-content:space-between}
+.filter-row{margin-bottom:var(--space);gap:12px}
+.periods,.forecast-range,.accuracy-controls>div{gap:3px;padding:3px;border:1px solid var(--line);background:var(--soft);border-radius:13px}
+.periods button,.forecast-range button,.accuracy-controls button{background:transparent;border:1px solid transparent;font-size:14px;padding:7px 13px;color:var(--mut)}
+:is(.periods,.forecast-range,.accuracy-controls) button[aria-pressed=true]{background:var(--card);color:var(--a);box-shadow:0 1px 4px #0e295318;border-color:var(--line);font-weight:650}
+.date-nav{flex-wrap:nowrap;gap:0;border:1px solid var(--line);border-radius:11px;background:var(--card);max-width:100%}
+.date-nav :is(input,button){padding:4px;border:0;background:none;display:grid;place-items:center}
+.date-nav input{text-align:center;min-width:0;width:156px;font-size:15px;font-weight:600}
+.date-nav:dir(rtl) svg{transform:scaleX(-1)}
+.tools label{max-width:100%}
+.tools label input,.history-mode{margin-inline-start:6px}
+.panel-tools{justify-content:end}
+.yield-summary{grid-template-columns:repeat(auto-fit,minmax(min(196px,100%),1fr));margin-bottom:var(--space)}
+.yield-kpi b{direction:ltr}
+.yield-kpi time{direction:ltr;align-self:flex-start}
+.live-estimate{--tone:var(--good)}
+.fixed-kpi{--tone:#8952c1}.fixed-kpi.morning{--tone:#0b819e}
+.snapshot-info{color:var(--mut);font-size:13px}
+.chart-surface{padding:0;overflow:visible}
+.chart-title{padding:14px 20px 0}
+.chart-title .tools button{color:var(--mut);padding:6px;display:grid;place-items:center;border:0}
+.chart-wrap{position:relative;margin:14px 15px 0;touch-action:pan-y}
+.chart-wrap.zoomed{touch-action:none}
+.chart-wrap>svg{display:block;width:100%;height:auto;color:var(--mut);direction:ltr}
+.chart-wrap>svg text{font-weight:450}
+.series-line[data-series=yesterday]{stroke-width:2;stroke-dasharray:5 5}
+.series-line[data-series=today]{stroke-width:3}
+.original-line{stroke-width:1.8}
+.chart-tooltip{position:absolute;display:none;white-space:normal}
+.chart-tooltip svg{width:10px;height:10px}
+.legend{font-size:14px;padding:0 16px 12px;justify-content:center;gap:4px 12px}
+.legend button{display:flex;align-items:center;text-align:start;gap:8px;padding:6px 8px;border:0;color:var(--ink);font-weight:500}
+.legend button[aria-pressed=false]{color:var(--mut);text-decoration:line-through}
+.toggle{background:var(--series);height:10px;width:10px;border-radius:50%;flex:none}
+[aria-pressed=false] .toggle{background:transparent;box-shadow:inset 0 0 0 2px var(--mut)}
+.forecast-block,.chart-help,section,.weather-warning,.empty,.status-load{margin-top:var(--space)}
+.chart-help{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:5px 16px}
+.chart-surface>.chart-help{border:0;border-top:1px solid var(--line);border-radius:0 0 var(--radius) var(--radius);margin:0}
+section .chart-help{border:0;padding:0}
+.weather-warning{color:var(--ink);background:var(--soft);border-inline-start:4px solid var(--gold);padding:14px 18px}
+.empty,.accuracy-empty,.small{color:var(--mut)}
+.unit{font-size:13px;letter-spacing:0;font-weight:500;color:var(--mut)}
+.bars{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:14px;align-items:end;margin-top:18px}
+.day{border-radius:10px;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;font-size:13px;gap:8px;height:164px;padding-bottom:4px}
+.day>span{color:var(--mut)}
+.day b{font-size:14px;font-weight:600}
+.bar{width:66%;max-width:58px;background:linear-gradient(#20ab93,#11977d);border-radius:6px 6px 2px 2px;min-height:2px}
+.ensemble .bar{background:repeating-linear-gradient(135deg,#11977d 0 5px,#85ccbe 5px 9px)}
+.accuracy-controls{gap:12px;margin:14px 0}
+.period-comparison{line-height:1.65;padding:14px;background:var(--t);border-radius:10px;margin:12px 0}
+.dense-chart{max-height:378px;overflow:auto;display:grid;gap:7px;margin-top:8px;padding:2px}
+.dense-chart button{display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px;padding:9px;background:var(--soft);border:0;text-align:start;font-size:13px;align-items:center}
+.dense-chart .series{display:grid;gap:5px}
+.dense-chart .series span{display:flex;align-items:center;gap:7px}
+.dense-chart i{height:6px;border-radius:3px;flex-shrink:1}
+.dense-chart bdi{font-weight:500}
+@container(max-width:930px){
+ .filter-row{gap:10px}.periods{flex-basis:100%}.periods button{flex:1;padding-inline:7px}
+ .yield-summary:has(>:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container(max-width:690px){
+ .bars{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 6px}
+ .forecast-head{align-items:start}
+ .yield-summary:not(:has(>:only-child)){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .yield-kpi .kpi-top{font-size:13px}
+ .yield-kpi{padding:12px}
+ .periods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .tools label{display:grid;gap:6px}
+ .tools label input,.history-mode{margin:0}
+ .chart-title{padding:10px 12px 0}
+ .legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:0 8px 10px}
+ .legend button{font-size:13px;padding:5px}
+ .chart-wrap{margin:12px 8px 0}
+ .installed-version{flex-basis:100%}
+ .date-nav{flex:1}.date-nav input{flex:1;width:96px;font-size:16px}
+ .panel-tools{flex:1 0 100%;justify-content:space-between}
+ .data-table td button{padding:6px}
+}
+@container(max-width:365px){
+ .yield-kpi .kpi-top svg{display:none}
+ .yield-kpi>b{font-size:22px}
+ .yield-kpi b small{font-size:12px}
+ .yield-summary{gap:8px}
+ .periods button{font-size:13px;padding-inline:3px}
+ .date-nav button{min-width:44px}
+ .panel-tools{gap:6px}
+ .panel-tools .now{padding:6px;font-size:13px}
+ .chart-title h3{font-size:15px}
+ .chart-title .tools{gap:0}
+ .chart-title{gap:4px}
+}
+@container(max-width:285px){
+ .periods,.bars{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .panel-tools{display:grid;grid-template-columns:1fr;width:100%}
+ .yield-summary:not(:has(>:only-child)){grid-template-columns:1fr}
+ .day{min-width:0}
+}
+      </style><ha-card class="syf ${this._dark?'dark':''}" lang="${this._language()}" dir="${this._language()==='he'?'rtl':'ltr'}"><div class="language-bar"><span class="installed-version" style="margin-inline-end:auto">Версия интеграции: ${esc(todayForecast?.attributes?.integration_version||diagnostics?.integration_version||'—')}</span><label for="solar-language">Язык</label><select id="solar-language" class="language-picker" aria-label="Язык">${[['auto','Авто'],['ru','Русский'],['en','English'],['he','עברית']].map(([k,label])=>'<option value="'+k+'" '+(this._languageChoice()===k?'selected':'')+'>'+label+'</option>').join('')}</select></div><h3 class="standalone-title" ${this.config.title!=='Солнечные панели'?'data-user-title':''}>${esc(this.config.title)}</h3>
+      <div class="filter-row"><div class="periods">${[['day','День'],['week','Неделя'],['month','Месяц'],['year','Год'],['range','Интервал'],['all','Всё время']].map(([key,label])=>`<button data-period="${key}" aria-pressed="${this._period===key}">${label}</button>`).join('')}</div>
+      <div class="tools panel-tools"><div class="date-nav"><button data-step="-1" aria-label="Предыдущий период" ${['all','range'].includes(this._period)?'disabled':''}>${solarIcon('back')}</button><input aria-label="Выбрать дату" type="date" value="${this._selected}"><button data-step="1" aria-label="Следующий период" ${['all','range'].includes(this._period)?'disabled':''}>${solarIcon('next')}</button></div><button class="now">Сегодня</button></div></div>
       ${this._period==='range'?'<div class="tools"><label>С <input class="range-start" type="date" value="'+(this._rangeStart||solarShift(this._selected,-29))+'"></label><label>По <input class="range-end" type="date" value="'+(this._rangeEnd||this._selected)+'"></label></div>':''}
       ${this._period!=='day'?'<div class="tools"><label>Прогноз <select class="history-mode">'+[['best','Зафиксированный'],['day_ahead','Накануне'],['morning','Утром']].map(([k,label])=>'<option value="'+k+'" '+((this._historyMode||'best')===k?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>':''}
-      <div class="tools"><button class="now">Сегодня</button><button class="reset">Сбросить Zoom</button><button class="expand" aria-label="${this.hasAttribute('expanded')?'Свернуть':'Развернуть график'}">${solarIcon(this.hasAttribute('expanded')?'shrink':'expand')}</button></div>
       ${this._period==='day'?this._forecastSummary(esc):''}
+      <div class="surface chart-surface">
+      <div class="chart-title"><h3>${this._period==='day'?'Мощность станции':'За период'}</h3>
+      <div class="tools"><button class="reset" title="Сбросить Zoom" aria-label="Сбросить Zoom">${solarIcon('reset')}</button><button class="expand" aria-label="${this.hasAttribute('expanded')?'Свернуть':'Развернуть график'}">${solarIcon(this.hasAttribute('expanded')?'shrink':'expand')}</button></div></div>
       <div class="chart-wrap ${this._view[1]-this._view[0]<24?'zoomed':''}">${this._period==='day'?this._svg():this._energySvg()}<div class="chart-tooltip"></div></div>
-      <div class="legend">${['Предыдущий день','PV · факт',this._period==='day'?'Текущий пересчёт':'Прогноз'].map((label,i)=>`<button ${i===0&&this._period!=='day'?'hidden':''} data-toggle="${i}" aria-pressed="${this._visible[i]}" style="--series:${['#3478f6','#ff9e3d','#16a06a'][i]}"><span class="toggle"></span>${label}</button>`).join('')}<button class="original-toggle" aria-pressed="${!this._hideOriginal}" style="--series:#a855f7"><span class="toggle"></span>Фиксированный прогноз</button></div>
-      ${this._period==='day'?this._hourlyComparison():''}
+      <div class="legend">${['Предыдущий день','PV · факт',this._period==='day'?'Текущий пересчёт':'Прогноз'].map((label,i)=>`<button ${i===0&&this._period!=='day'?'hidden':''} data-toggle="${i}" aria-pressed="${this._visible[i]}" style="--series:${['#8194ad','#3264db','#11977d'][i]}"><span class="toggle"></span>${label}</button>`).join('')}<button class="original-toggle" aria-pressed="${!this._hideOriginal}" style="--series:#a855f7"><span class="toggle"></span>Фиксированный прогноз</button></div>
+      ${this._period==='day'?this._hourlyComparison():''}</div>
       ${this._period==='day'&&!this._series.some(x=>x.length)&&(this._hideOriginal||!this._originalSeries?.length)?'<div class="empty">Нет данных за выбранную дату</div>':''}
-      ${['stale','unavailable'].includes(weatherStatus)?'<div class="weather-warning" role="status" style="padding:12px;background:var(--warning-color,#ffb300);color:#212121;border-radius:8px">Не удалось обновить погоду: '+esc(weatherDetails?.last_refresh_error?.message||'причина не указана')+'. '+(weatherStatus==='unavailable'?'':todayForecast?.state==='unavailable'?'Срок действия предыдущего прогноза истёк.':'Показан предыдущий прогноз — данные устарели.')+' Последняя загрузка: '+esc(weatherUpdated||'—')+'</div>':''}
+      ${['stale','unavailable'].includes(weatherStatus)?'<div class="weather-warning" role="status" >Не удалось обновить погоду: '+esc(weatherDetails?.last_refresh_error?.message||'причина не указана')+'. '+(weatherStatus==='unavailable'?'':todayForecast?.state==='unavailable'?'Срок действия предыдущего прогноза истёк.':'Показан предыдущий прогноз — данные устарели.')+' Последняя загрузка: '+esc(weatherUpdated||'—')+'</div>':''}
       ${this._loading?'<div class="small">Загрузка истории…</div>':''}
-      <div class="forecast-head"><h3 class="more">Прогноз выработки на ${this._forecastRange===30?'30':'8'} дней <span class="unit">· кВт·ч</span></h3><div class="forecast-range"><button data-forecast-range="8" aria-pressed="${this._forecastRange!==30}">8 дней</button><button data-forecast-range="30" aria-pressed="${this._forecastRange===30}">Месяц</button></div></div>
+      <div class="surface forecast-block"><div class="forecast-head"><h3 class="more">Прогноз выработки на ${this._forecastRange===30?'30':'8'} дней <span class="unit">· кВт·ч</span></h3><div class="forecast-range"><button data-forecast-range="8" aria-pressed="${this._forecastRange!==30}">8 дней</button><button data-forecast-range="30" aria-pressed="${this._forecastRange===30}">Месяц</button></div></div>
       <div class="bars ${this._forecastRange===30?'month':''}">${days.map(d=>`<div role="button" tabindex="0" data-open-day="${esc(d.date)}" class="day ${d.source==='ensemble'?'ensemble':''}" title="${d.source==='ensemble'?'Дальний ансамблевый прогноз — точность ниже':'Основной прогноз погоды'}"><b>${esc(d.kwh)} </b><div class="bar" style="height:${Math.max(2,100*(Number(d.kwh)||0)/max)}px"></div><span>${esc((d.date||'').slice(5))}</span></div>`).join('')}</div>
       ${!days.length?'<p class="empty">Нет доступного прогноза</p>':''}
+      </div>
       ${this._accuracy(esc)}
       <details class="chart-help"><summary>Помощь по графику</summary><p>На графике дня сохранённые прогнозы подписаны временем выпуска. Почасовое сравнение учитывает только интервалы с данными.</p><p>Разведите два пальца для увеличения. Перемещайте увеличенный график пальцем. Двойное нажатие сбрасывает масштаб.</p><p>Мощность усредняется за 15 минут. Короткие пропуски до 10 минут восстанавливаются между соседними измерениями; более длинные остаются пустыми.</p><p>Полосатые столбцы — дальний прогноз с меньшей точностью.</p></details>
       ${this._error?'<p class="small">История: '+esc(this._error)+'</p>':''}
@@ -632,7 +768,7 @@ class SolarComparisonCard extends HTMLElement {
         const fixed=this._hideOriginal?[]:this._originalSeries.map(([kind,line])=>[kind,near(line)]);
         if(values.every(v=>v===null)&&fixed.every(([,watts])=>watts===null)){tip.style.display='none';if(guide)guide.setAttribute('opacity','0');return;}
         const timeHour=Math.floor(hour),timeMin=Math.floor((hour-timeHour)*4)*15;
-        tip.innerHTML='<b>'+String((timeHour+Math.floor(timeMin/60))%24).padStart(2,'0')+':'+String(timeMin%60).padStart(2,'0')+'</b><div><span aria-hidden="true" style="color:#3478f6"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> Предыдущий день: '+(values[0]===null?'—':(values[0]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#e0aa12"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> PV (факт): '+(values[1]===null?'—':(values[1]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#16a06a"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> Текущий пересчёт: '+(values[2]===null?'—':(values[2]/1000).toFixed(2)+' кВт')+'</div>';
+        tip.innerHTML='<b>'+String((timeHour+Math.floor(timeMin/60))%24).padStart(2,'0')+':'+String(timeMin%60).padStart(2,'0')+'</b><div><span aria-hidden="true" style="color:#8194ad"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> Предыдущий день: '+(values[0]===null?'—':(values[0]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#3264db"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> PV (факт): '+(values[1]===null?'—':(values[1]/1000).toFixed(2)+' кВт')+'</div><div><span aria-hidden="true" style="color:#11977d"><svg class="ui-icon" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span> Текущий пересчёт: '+(values[2]===null?'—':(values[2]/1000).toFixed(2)+' кВт')+'</div>';
         if(values[1]!==null) tip.innerHTML+='<div>Энергия за 15 мин: '+(values[1]/4000).toFixed(3)+' кВт·ч</div>';
         for(const [kind,watts] of fixed){
           const style=SOLAR_SNAPSHOTS[kind];
@@ -658,7 +794,7 @@ class SolarComparisonCard extends HTMLElement {
   _bindControls(){
     this._root.querySelectorAll('[data-open-day]').forEach(el=>{const open=()=>this._select(el.dataset.openDay,'day');el.onclick=open;el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();open();}};});
     const picker=this._root.querySelector('.language-picker');
-    if(picker)picker.onchange=ev=>{this._chosenLanguage=ev.target.value;try{localStorage.setItem('solar-yield-language',this._chosenLanguage);}catch{}this._render();this.dispatchEvent(new CustomEvent('solar-language-changed',{bubbles:true,composed:true}));};
+    if(picker)picker.onchange=ev=>this._chooseLanguage(ev.target.value);
     this._root.querySelectorAll('[data-period]').forEach(el=>el.onclick=()=>this._select(this._selected,el.dataset.period));
     this._root.querySelectorAll('[data-step]').forEach(el=>el.onclick=()=>this._select(solarShift(this._selected,Number(el.dataset.step)*(this._period==='week'?7:1),this._period)));
     this._root.querySelector('input[type=date]').onchange=ev=>this._select(ev.target.value);
@@ -714,7 +850,7 @@ class SolarComparisonCard extends HTMLElement {
       }
       groups.set(key,g);
     }
-    const rows=[...groups.values()],W=Math.max(240,Math.round(this.getBoundingClientRect().width||850)-32),H=300,l=46,r=12,b=50,t=26;
+    const rows=[...groups.values()],W=Math.max(240,solarPlotWidth(this)),H=300,l=46,r=12,b=50,t=26;
     const max=Math.max(1,...rows.flatMap(d=>[this._visible[1]?d.a:0,this._visible[2]?d.f:0,this._hideOriginal?0:d.p]))*1.1;
     const x=i=>l+(W-l-r)*(i+.5)/Math.max(1,rows.length),y=v=>H-b-(H-t-b)*v/max;
     const bw=Math.max(.5,Math.min(22,(W-l-r)/Math.max(1,rows.length)*.25));
@@ -726,16 +862,16 @@ class SolarComparisonCard extends HTMLElement {
     rows.forEach((d,i)=>{
       const label=`${d.date}: факт ${d.a===null?'нет данных':d.a.toFixed(1)+' кВт·ч'}, исторический прогноз ${d.p===null?'нет данных':d.p.toFixed(1)+' кВт·ч'}, текущий прогноз ${d.f===null?'нет данных':d.f.toFixed(1)+' кВт·ч'}; дней факта: ${d.count}, дней прогноза: ${d.pc}`;
       if(dense){
-        const bars=[[this._visible[1],d.a,'#ff9e3d'],[!this._hideOriginal,d.p,'#a855f7',true],[this._visible[2],d.f,'#16a06a']]
+        const bars=[[this._visible[1],d.a,'#3264db'],[!this._hideOriginal,d.p,'#a855f7',true],[this._visible[2],d.f,'#11977d']]
           .filter(([visible,value])=>visible&&value!==null)
           .map(([,value,color,historical])=>`<span><i${historical?' data-historical="true"':''} style="background:${color};width:${Math.max(0,value/max*100)}%"></i><bdi>${value.toFixed(1)}</bdi></span>`).join('');
         svg+=`<button data-date="${d.date}" aria-label="${label}" title="${label}"><bdi>${monthly?d.date.slice(0,7):d.date}</bdi><span class="series">${bars||'—'}</span></button>`;
         return;
       }
       svg+=`<g data-date="${d.date}" tabindex="0" role="button" aria-label="${label}"><title>${label}</title><rect x="${x(i)-(W-l-r)/rows.length/2}" y="${t}" width="${(W-l-r)/rows.length}" height="${H-b-t}" fill="transparent"/>`;
-      if(d.a!==null&&this._visible[1])svg+=`<rect x="${x(i)-1.5*bw}" y="${y(d.a)}" width="${bw}" height="${Math.max(0,H-b-y(d.a))}" rx="2" fill="#ff9e3d"/>`;
+      if(d.a!==null&&this._visible[1])svg+=`<rect x="${x(i)-1.5*bw}" y="${y(d.a)}" width="${bw}" height="${Math.max(0,H-b-y(d.a))}" rx="2" fill="#3264db"/>`;
       if(d.p!==null&&!this._hideOriginal)svg+=`<rect data-historical="true" x="${x(i)-.5*bw}" y="${y(d.p)}" width="${bw}" height="${Math.max(0,H-b-y(d.p))}" rx="2" fill="#a855f7"/>`;
-      if(d.f!==null&&this._visible[2])svg+=`<rect x="${x(i)+.5*bw}" y="${y(d.f)}" width="${bw}" height="${Math.max(0,H-b-y(d.f))}" rx="2" fill="#16a06a"/>`;
+      if(d.f!==null&&this._visible[2])svg+=`<rect x="${x(i)+.5*bw}" y="${y(d.f)}" width="${bw}" height="${Math.max(0,H-b-y(d.f))}" rx="2" fill="#11977d"/>`;
       if(i%Math.max(1,Math.ceil(rows.length/(W<540?7:14)))===0)svg+=`<text x="${x(i)}" y="${H-24}" text-anchor="middle" font-size="11" fill="currentColor">${monthly?d.date.slice(2,7):d.date.slice(8)}</text>`;
       svg+='</g>';
     });
@@ -805,7 +941,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-18-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-19-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -837,99 +973,351 @@ function solarManagedDashboardConfig(config={}) {
   };
 }
 
+const SOLAR_PAGES = {
+  '-1':['curve','Прогноз','Forecast','תחזית'],
+  0:['grid','Обзор','Overview','סקירה'],
+  1:['sun','Выработка','Generation','ייצור'],
+  3:['cloud','Годовые сценарии','Annual scenarios','תרחישים שנתיים'],
+  4:['wallet','Финансы','Finances','כספים'],
+  5:['battery','Батарея','Battery','סוללה'],
+  6:['trend','Окупаемость','Payback','החזר השקעה'],
+  7:['optimize','Оптимизация','Optimization','מיטוב'],
+  8:['tariff','Тарифы и параметры','Rates & parameters','תעריפים ופרמטרים'],
+  9:['bill','Сверка со счётом','Bill comparison','השוואה לחשבון']
+};
+const SOLAR_MENU=[-1,0,1,5,4,7,8];
 class SolarYieldForecastPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({mode:'open'});
-    this.shadowRoot.innerHTML=`<style>
-      :host{display:block;min-height:100%;box-sizing:border-box;background:var(--primary-background-color,#fafafa);color:var(--primary-text-color,#212121)}
-      header{max-width:1280px;margin:0 auto;padding:14px 20px 0;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box}
-      header strong{font-size:20px;line-height:40px}
-      .actions{display:flex;align-items:center;gap:8px}.action{border:0;border-radius:20px;background:var(--secondary-background-color,#eee);color:var(--primary-text-color,#212121);height:40px;padding:0 16px;display:flex;align-items:center;gap:8px;font:inherit;cursor:pointer}
-      .action:hover{background:var(--divider-color,#ddd)}.action:disabled{opacity:.55;cursor:wait}
-      .action[hidden]{display:none}
-      main{max-width:1280px;margin:0 auto;padding:20px;box-sizing:border-box}
-      @media(max-width:600px){header{padding:8px 8px 0}header strong{font-size:17px}header .action{width:44px;height:44px;padding:0;justify-content:center}header .action span{display:none}
-      header strong{min-width:0;overflow-wrap:anywhere}.actions{flex-shrink:0}
-      main section .action,main section select{flex:1 1 auto;min-height:44px;width:auto;padding:8px 10px;justify-content:center;font-size:16px;white-space:normal}
-      main section select{max-width:100px}main section iframe{min-width:0;max-width:100%}main{padding:8px}}
-      :host{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow-wrap:anywhere}
-      header strong{line-height:1.3}
-      header{gap:12px;padding-block:16px 4px}
-      header .action,main section .action,main section select,summary{box-sizing:border-box;min-height:44px;height:auto;min-width:44px;border-radius:10px}
-      .action svg{flex:none}
-      details{max-width:1240px;margin:0 auto;padding-inline:12px;color:var(--secondary-text-color,#506579);line-height:1.5}
-      summary{padding:10px 0}
-      main{padding-top:4px}
-      main section{margin-top:0!important}
-      main section select{font:inherit;background:var(--card-background-color,#fff);color:inherit;border:1px solid var(--divider-color,#dae4e9)}
-      main iframe{border-radius:14px}
-      :focus-visible{outline:3px solid var(--primary-color,#007568);outline-offset:2px}
-      @media(max-width:600px){header strong{font-size:17px}main section select{font-size:16px}main section .action{font-size:14px}main section iframe{height:78dvh!important}}
-    </style><header><strong></strong><div class="actions"><button class="energy action">${solarIcon('balance')}<span></span></button><button class="settings action" type="button">${solarIcon('settings')}<span></span></button></div></header><details><summary style="cursor:pointer"></summary><p></p></details><main></main>`;
-    this.shadowRoot.querySelector('.settings').addEventListener('click',()=>this._openSettings());
+    this._page=-1;
+    this.shadowRoot.innerHTML=`<style>${SOLAR_UI}
+:host{display:block;min-width:0;height:100dvh;max-height:100%;container-type:inline-size}
+.shell{height:100%;display:grid;grid-template-columns:248px minmax(0,1fr);transition:grid-template-columns .22s ease;isolation:isolate}
+.shell.compact{grid-template-columns:78px minmax(0,1fr)}
+aside{display:flex;flex-direction:column;min-height:0;padding:0 14px;border-inline-end:1px solid var(--line);background:var(--card);position:relative;overflow:hidden auto}
+.brand,.bar,.utilities,.range,.rail-bottom,.app-name,aside button,.lang{display:flex;align-items:center}
+.brand{flex:none;height:82px;gap:10px;padding:0 5px;white-space:nowrap}
+.brand b{font-size:17px;font-weight:720;letter-spacing:-.04em;line-height:1.12}
+.brand small{font-size:12px;font-weight:550;letter-spacing:.06em}
+.logo{width:38px;height:38px;flex:none}
+.bare,aside button{background:none;border-color:transparent;display:inline-flex;align-items:center;justify-content:center;padding:0;color:var(--mut)}
+#toggleNav{margin-inline-start:auto}
+nav{display:flex;flex:1;flex-direction:column;min-height:44px;gap:4px;position:relative}
+nav button,.settings{width:100%;padding-inline:13px;justify-content:start;gap:13px;text-align:start;white-space:nowrap;letter-spacing:-.008em;flex:none;height:46px}
+nav button[aria-current],#more.active{background:var(--t);color:var(--a);font-weight:650}
+nav button[aria-current]::after{content:"";width:6px;height:6px;border-radius:50%;margin-inline-start:auto;background:var(--a)}
+nav [data-page="8"]{margin-block-start:auto}
+nav>.divider{height:1px;background:var(--line);margin:11px 7px;flex:none}
+.caption{font-size:11px;letter-spacing:.105em;font-weight:650;text-transform:uppercase;padding:12px 12px 7px;color:var(--mut);white-space:nowrap}
+.rail-bottom{flex:none;flex-direction:column;align-items:stretch;border-block-start:1px solid var(--line);gap:4px;padding:8px 0 15px;margin-top:8px}
+.rail-bottom small{font-size:12px;padding:3px 14px}
+#more{margin-top:auto}
+#extra{position:absolute;inset-inline:0;bottom:50px;max-height:calc(100% - 50px);border:1px solid var(--line);border-radius:14px;background:var(--card);padding:5px;overflow:auto;box-shadow:0 8px 32px #10193422;z-index:2}
+#extra button{white-space:normal;height:auto}
+nav:has(#extra:not([hidden]))>button[data-page]{visibility:hidden}
+.workspace{min-width:0;min-height:0;display:flex;flex-direction:column}
+header{flex:none;padding:0 var(--gutter);border-block-end:1px solid var(--line);background:var(--card)}
+.bar{gap:16px;min-height:81px;max-width:1440px;margin:auto}
+.app-name{display:block;min-width:0}
+.app-name small{font-size:12px;letter-spacing:.02em}
+h1{outline:none!important}
+.utilities,.range{gap:8px}
+.utilities{margin-inline-start:auto}
+.lang{position:relative;gap:6px;font-weight:650;color:var(--mut)}
+.lang select{position:absolute;inset:0;opacity:0;width:100%}
+.lang{min-width:68px;min-height:44px;padding:8px;border-radius:10px;justify-content:center}
+.lang:focus-within{outline:2px solid var(--a)}
+.lang:hover{background:var(--soft)}
+#theme,#refresh{border:1px solid var(--line);background:var(--card)}
+.range{border-inline-end:1px solid var(--line);padding-inline-end:14px}
+main{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.report{height:100%}
+iframe{display:block;border:0;width:100%;height:100%;min-width:0}
+.status{margin:var(--gutter);font-size:16px}
+.forecast{padding:24px var(--gutter) max(32px,env(safe-area-inset-bottom));max-width:calc(1440px + 2 * var(--gutter));margin:auto}
+.guide{margin-top:var(--space)}
+.guide:not([open]){padding-block:6px}
+#openNav,dialog:not([open]){display:none}
+@container(min-width:901px){
+ .compact .brand b,.compact .brand .logo,.compact aside button span,.compact nav button::after,.compact .caption,.compact .rail-bottom small{display:none}
+ .compact aside button,.compact .brand{justify-content:center;padding:0}
+ .compact #toggleNav{margin:0}
+}
+@container(max-width:900px){
+ .shell,.shell.compact{display:block}
+ .workspace{height:100%}
+ #openNav{display:inline-flex;margin-inline-start:-8px}
+ .bar{min-height:65px;gap:8px}
+ .forecast{padding-top:14px}
+ header{padding-block-start:env(safe-area-inset-top)}
+ aside{height:100%;border:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+ .brand{height:68px}
+ .rail-bottom{padding-bottom:8px}
+ .utilities,.range{gap:5px}
+ .range{padding-inline-end:8px}
+}
+dialog{background:var(--card);color:var(--ink);width:min(300px,92vw);max-width:none;height:100%;max-height:none;padding:0;margin:0;margin-inline-end:auto;border:0}
+dialog::backdrop{background:#0c1e3980;backdrop-filter:blur(3px)}
+dialog[open]{animation:enter .18s ease-out}
+dialog:dir(rtl){--slide:100%}
+@keyframes enter{from{transform:translateX(var(--slide,-100%))}}
+@container(max-width:560px){
+ .bar{flex-wrap:wrap;gap:4px;padding-block:8px}
+ .bar .app-name{flex:1}
+ .bar h1{font-size:19px}
+ .utilities{display:contents}
+ .range{order:3;flex:1 0 100%;border:0;padding:0;justify-content:flex-end}
+ #year{flex:1}
+ .lang{min-width:48px;padding:6px;font-size:13px}
+ .lang svg{width:16px}
+}
+@media(max-height:540px){
+ .brand{height:54px}.caption,.rail-bottom small{display:none}
+ .rail-bottom{padding-block:2px;margin-block:2px}
+ .bar{min-height:56px}
+}
+
+    </style>
+    <div class="syf shell">
+      <dialog id="drawer"></dialog>
+      <aside>
+        <div class="brand">
+          <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+            <rect width="40" height="40" rx="12" fill="#183f90"/>
+            <path fill="#ffd580" d="M9 22a11 11 0 0 1 22 0Z"/>
+            <path d="M6 24h28M11 28h18M16 32h8" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <b dir="ltr">Solar Yield<small>Forecast</small></b>
+          <button class="bare" id="toggleNav" aria-controls="navigation"></button>
+        </div>
+        <nav id="navigation">
+          <div class="caption"></div>
+          <button id="more" aria-expanded="false" aria-controls="extra" hidden>${solarIcon('more')}<span></span></button>
+          <div id="extra" hidden></div>
+        </nav>
+        <div class="rail-bottom"><button class="settings action" hidden>${solarIcon('settings')}<span></span></button><small></small></div>
+      </aside>
+      <div class="workspace">
+        <header><div class="bar">
+          <button class="bare" id="openNav" aria-haspopup="dialog" aria-controls="drawer">${solarIcon('menu')}</button>
+          <div class="app-name"><small></small><h1 tabindex="-1"></h1></div>
+          <div class="utilities">
+            <div class="range" hidden>
+              <select id="year"></select>
+              <button class="bare" id="refresh">${solarIcon('refresh')}</button>
+            </div>
+            <label class="lang">${solarIcon('globe')}<span></span>
+              <select id="uiLanguage"><option value="auto"></option><option value="ru">Русский</option><option value="en">English</option><option value="he">עברית</option></select>
+            </label>
+            <button id="theme" class="bare"></button>
+          </div>
+        </div></header>
+        <main><div class="forecast"><details class="surface guide"><summary></summary><p></p></details></div></main>
+      </div>
+    </div>`;
+    const $=this.$=selector=>this.shadowRoot.querySelector(selector);
+    const rail=$('aside'),drawer=$('#drawer'),more=$('#more'),extra=$('#extra');
+    this._buttons=SOLAR_MENU.map(page=>{
+      const button=document.createElement('button');
+      button.dataset.page=page;
+      if(page===0)button.className='energy';
+      button.innerHTML=solarIcon(SOLAR_PAGES[page][0])+'<span></span>';
+      button.onclick=()=>this._navigate(page);
+      $('nav').insertBefore(button,more);
+      return button;
+    });
+    this._hideExtra=()=>{extra.hidden=true;more.setAttribute('aria-expanded','false')};
+    more.onclick=()=>{
+      if(!extra.hidden)return this._hideExtra();
+      extra.hidden=false;
+      more.setAttribute('aria-expanded','true');
+      (extra.querySelector('[aria-current]')||extra.firstElementChild)?.focus();
+    };
+    drawer.onclose=this._hideExtra;
+    drawer.onclick=e=>{if(e.target===drawer)drawer.close()};
+    $('.shell').addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!extra.hidden){e.preventDefault();this._hideExtra();more.focus()}
+    });
+    $('.shell').addEventListener('pointerdown',e=>{
+      if(!more.contains(e.target)&&!extra.contains(e.target))this._hideExtra();
+    });
+    $('nav').onfocusout=e=>{if(e.relatedTarget&&!$('nav').contains(e.relatedTarget))this._hideExtra()};
+    $('#openNav').onclick=()=>{this._layout();drawer.showModal();this._fit();$('#toggleNav').focus()};
+    $('#toggleNav').onclick=()=>{
+      if(drawer.open)return drawer.close();
+      $('.shell').classList.toggle('compact');
+      this._navLabels();
+      this._fit();
+    };
+    this._observer=new ResizeObserver(()=>this._layout());
+    $('.settings').onclick=()=>this._openSettings();
+    $('#year').onchange=$('#refresh').onclick=()=>this._loadBalance($('#year').value||'current');
+    $('#theme').onclick=()=>{this._night=!this._isDark();this._sync()};
+    $('#uiLanguage').onchange=e=>this._card._chooseLanguage(e.target.value);
     this.addEventListener('solar-language-changed',()=>this._sync());
+  }
+  connectedCallback(){
+    this._observer.observe(this);
+    this._observer.observe(this.$('nav'));
+    this._layout();
+  }
+  disconnectedCallback(){this._observer.disconnect()}
+  _layout(){
+    const $=this.$,mobile=this.clientWidth<=900,drawer=$('#drawer');
+    if(this._mobile!==mobile){
+      this._mobile=mobile;
+      if(drawer.open)drawer.close();
+      this._hideExtra();
+      if(mobile)drawer.append($('aside'));
+      else $('.shell').insertBefore($('aside'),$('.workspace'));
+      this._navLabels();
+    }
+    this._fit();
+  }
+  _fit(){
+    const $=this.$,nav=$('nav'),extra=$('#extra'),more=$('#more');
+    if(!nav.clientHeight)return;
+    const available=nav.clientHeight-$('.caption').offsetHeight;
+    const items=this._buttons.filter(b=>!b.hidden);
+    const slots=Math.floor(available/50);
+    const shown=slots>=items.length?items.length:Math.max(0,slots-1);
+    if(items.every((b,i)=>b.parentElement===(i<shown?nav:extra))&&more.hidden===(shown===items.length))return;
+    this._hideExtra();
+    items.forEach((button,i)=>i<shown?nav.insertBefore(button,more):extra.append(button));
+    more.hidden=shown===items.length;
+    more.classList.toggle('active',!!extra.querySelector('[aria-current]'));
+  }
+  _t(words){return words.split('|')[this._lang??0]}
+  _label(button,title){button.title=title;button.setAttribute('aria-label',title)}
+  _navLabels(){
+    const $=this.$,compact=!this._mobile&&$('.shell').classList.contains('compact');
+    const label=this._t('Навигация|Navigation|ניווט');
+    for(const el of [$('#drawer'),$('nav'),$('#openNav')])this._label(el,label);
+    const toggle=$('#toggleNav');
+    toggle.innerHTML=solarIcon(this._mobile?'close':'rail');
+    this._label(toggle,this._t(this._mobile?'Закрыть|Close|סגירה':compact?'Развернуть меню|Expand menu|הרחבת התפריט':'Свернуть меню|Collapse menu|כיווץ התפריט'));
+    toggle.setAttribute('aria-expanded',String(!compact));
+    this._label($('#more'),$('#more span').textContent=this._t('Ещё|More|עוד'));
+  }
+  _isDark(){return this._night??!!this._hass?.themes?.darkMode}
+  _canReport(){return !!(this._hass?.user?.is_admin&&this._config().entry_id)}
+  _navigate(page,fromReport=false){
+    if(!Object.hasOwn(SOLAR_PAGES,page)||(page!==-1&&!this._canReport()))return;
+    const $=this.$;
+    if($('#drawer').open)$('#drawer').close();
+    this._hideExtra();
+    this._page=page;
+    this._paintShell();
+    $('main').scrollTop=0;
+    if(page<0){
+      this._card._render();
+    }else if(!fromReport){
+      if(!this._balance||!this._balance.querySelector('iframe'))this._loadBalance();
+      else this._sendView(true);
+    }
+    $('h1').focus({preventScroll:true});
+  }
+  _sendView(navigate=false){
+    if(this._page<0||!this._canReport())return;
+    this._viewPort?.postMessage({page:this._page,lang:this._lang,dark:this._isDark(),navigate});
+  }
+  _paintShell(){
+    const $=this.$,can=this._canReport(),night=this._isDark(),lang=this._lang;
+    const active=({3:1,6:7,9:4})[this._page]??this._page;
+    const shell=$('.shell');
+    shell.lang=['ru','en','he'][lang];
+    shell.dir=$('header').dir=lang===2?'rtl':'ltr';
+    shell.classList.toggle('dark',night);
+    $('.forecast').hidden=this._page!==-1;
+    if(this._balance)this._balance.hidden=this._page===-1;
+    $('.range').hidden=this._page===-1;
+    $('h1').textContent=SOLAR_PAGES[this._page][lang+1];
+    const site=this._config().title;
+    $('.app-name small').textContent=site&&site!=='Solar Yield Forecast'?site:'';
+    $('.caption').textContent=this._t('Станция|Plant|תחנה');
+    const settings=$('.settings');
+    settings.hidden=!this._hass.user?.is_admin;
+    this._label(settings,$('.settings span').textContent=this._t('Настройки|Settings|הגדרות'));
+    $('.rail-bottom small').textContent='Solar Yield · v1.19.0';
+    $('#uiLanguage option').textContent=this._t('Авто|Auto|אוטומטי');
+    $('#uiLanguage').value=this._card._languageChoice();
+    $('.lang span').textContent=shell.lang.toUpperCase();
+    this._label($('#uiLanguage'),this._t('Язык|Language|שפה'));
+    this._label($('#year'),this._t('Год|Year|שנה'));
+    this._label($('#refresh'),this._t('Обновить|Refresh|רענון'));
+    this._label($('#theme'),this._t('Тёмная тема|Dark theme|מצב כהה'));
+    $('#theme').setAttribute('aria-pressed',String(night));
+    $('#theme').innerHTML=solarIcon(night?'sun':'moon');
+    this._buttons.forEach(button=>{
+      const page=Number(button.dataset.page);
+      button.hidden=page!==-1&&!can;
+      this._label(button,button.querySelector('span').textContent=SOLAR_PAGES[page][lang+1]);
+      if(page===active)button.setAttribute('aria-current','page');
+      else button.removeAttribute('aria-current');
+    });
+    $('#more').classList.toggle('active',!!$('#extra [aria-current]'));
+    this._navLabels();
+    this._fit();
   }
   set panel(value){this._panel=value;this._sync();}
   get panel(){return this._panel;}
   set hass(value){this._hass=value;this._sync();}
   get hass(){return this._hass;}
   _config(){return this._panel?.config||{};}
-  _settingsLabel(){
-    let choice='auto';try{choice=localStorage.getItem('solar-yield-language')||'auto';}catch{}
-    const language=solarLanguage(this._hass,choice);
-    return language.startsWith('ru')?'Настройки':language.startsWith('he')?'הגדרות':'Settings';
-  }
   async _loadBalance(year='current'){
-    const main=this.shadowRoot.querySelector('main');
+    if(!this._canReport()||this._page<0)return;
+    const $=this.$;
+    const entry=this._config().entry_id,user=this._hass.user.id;
+    this._viewPort?.close();
+    this._viewPort=null;
+    this._billsPort?.close();
     if(!this._balance){
-      this._balance=document.createElement('section');
-      this._balance.style.cssText='margin:14px 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px';
-      main.prepend(this._balance);
+      this._balance=document.createElement('div');
+      this._balance.className='report';
+      $('main').append(this._balance);
     }
-    const pane=this._balance;
-    const lang=this._settingsLabel()==='Настройки'?0:this._settingsLabel()==='הגדרות'?2:1;
-    const translate=s=>s.split('|')[[1,0,2][lang]];
-    const status=document.createElement('span');
-    const choose=document.createElement('select');
-    const refresh=document.createElement('button');
-    refresh.className='action';
-    refresh.textContent=translate('Refresh|Обновить|רענון');
-    const close=document.createElement('button');
-    close.className='action';
-    close.textContent=translate('Back to forecast|К прогнозу|חזרה לתחזית');
-    close.onclick=()=>{pane.hidden=true;pane.style.display='none';this._card.hidden=false;this._card.style.display='';};
-    pane.hidden=false;pane.style.display='flex';this._card.style.display='none';
-    pane.replaceChildren(close,choose,refresh,status);
-    refresh.onclick=()=>this._loadBalance(choose.value||year);
-    choose.setAttribute('aria-label',translate('Year|Год|שנה'));
-    choose.onchange=refresh.onclick;
-    status.textContent='…';
+    const pane=this._balance,choose=$('#year');
+    const status=document.createElement('div');
+    status.setAttribute('role','status');
+    status.className='surface status';
+    status.textContent=this._t('Загрузка…|Loading…|בטעינה…');
+    pane.replaceChildren(status);
+    const active=()=>this._canReport()&&this._balance===pane&&this._hass.user.id===user&&this._config().entry_id===entry;
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.18.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.19.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');
       const html=await res.text();
-      if(!pane.contains(status))return;
+      if(!active()||!pane.contains(status))return;
+      choose.replaceChildren();
       const now=Number(data.today.slice(0,4));
       for(let i=now+1;i>=Math.max(2000,Math.min(now-10,Number(data.options.commissioned?.slice(0,4)||now)));i--)
         choose.add(new Option(String(i),String(i),false,i===data.year));
       const frame=document.createElement('iframe');
       frame.setAttribute('sandbox','allow-scripts');
       frame.title='Solar Yield Forecast';
-      frame.style.cssText='width:100%;height:80vh;border:0;flex-basis:100%';
-      const payload=JSON.stringify({...data,lang,dark:!!this._hass.themes?.darkMode}).replaceAll('<','\\u003c');
-      frame.srcdoc=html.replace('/*BALANCE_DATA*/null',()=>payload);
+      const payload=JSON.stringify({...data,lang:this._lang,dark:this._isDark()}).replaceAll('<','\\u003c');
+      frame.srcdoc=html.replace('/*SOLAR_UI*/',()=>SOLAR_UI)
+        .replace('/*SOLAR_PAGE*/0',String(Math.max(0,this._page)))
+        .replace('/*BALANCE_DATA*/null',()=>payload);
       // A dedicated port keeps billing data scoped to this admin frame.
-      const entry=this._config().entry_id,user=this._hass.user.id;
       const key='solar-yield-bills:'+user+':'+entry;
       frame.addEventListener('load',()=>{
+        if(!active()||!pane.contains(frame))return;
+        const view=new MessageChannel();
+        this._viewPort=view.port1;
+        this._viewPort.onmessage=({data})=>{
+          if(active()&&pane.contains(frame)&&this._page>=0&&Number.isInteger(data?.page)&&data.page>=0)this._navigate(data.page,true);
+        };
+        frame.contentWindow.postMessage('syf-view','*',[view.port2]);
+        this._sendView();
         const {port1,port2}=new MessageChannel();
-        const active=()=>pane.contains(frame)&&this._hass.user?.is_admin&&this._hass.user.id===user&&this._config().entry_id===entry;
+        this._billsPort=port1;
         port1.onmessage=async({data:request})=>{
-          if(!active())return;
+          if(!active()||!pane.contains(frame))return;
           const year=request.year;
           if(Number.isInteger(year)&&year>=2000&&year<=now){
             try{
@@ -948,7 +1336,7 @@ class SolarYieldForecastPanel extends HTMLElement {
       },{once:true});
       status.remove();pane.append(frame);
     }catch{
-      status.textContent=translate('Could not load energy balance|Не удалось загрузить баланс|טעינת המאזן נכשלה');
+      status.textContent=this._t('Не удалось загрузить баланс. Нажмите «Обновить».|Could not load energy balance. Select Refresh.|טעינת המאזן נכשלה. לחצו על רענון.');
     }
   }
   _openSettings(){
@@ -957,11 +1345,41 @@ class SolarYieldForecastPanel extends HTMLElement {
   }
   _sync(){
     if(!this._hass)return;
-    const label=this._settingsLabel();
-    this.shadowRoot.querySelector('header strong').textContent=this._config().title||'Solar Yield Forecast';
-    const help=this.shadowRoot.querySelector('details');
-    const language=label==='Настройки'?0:label==='הגדרות'?2:1;
-    this.shadowRoot.querySelector('header').dir=language===2?'rtl':'ltr';
+    const $=this.$;
+    const identity=JSON.stringify([this._hass.user?.id,this._config().entry_id]);
+    if(!this._canReport()||this._identity!==identity){
+      this._balance?.remove();
+      this._balance=null;
+      this._page=-1;
+      this._viewPort?.close();
+      this._viewPort=null;
+      this._billsPort?.close();
+      $('#year').replaceChildren();
+      this._identity=identity;
+    }
+    const config=solarPanelCardConfig(this._config());
+    const signature=JSON.stringify(config);
+    if(!this._card){
+      this._card=document.createElement('solar-comparison-card');
+      this._card.setAttribute('embedded','');
+      $('.forecast').prepend(this._card);
+    }
+    if(this._signature!==signature){
+      this._card.setConfig(config);
+      this._signature=signature;
+    }
+    const wasDark=this._card._dark;
+    this._card._dark=this._isDark();
+    this._card.hass=this._hass;
+    if(wasDark!==this._card._dark)this._card._root.querySelector('ha-card')?.classList.toggle('dark',this._card._dark);
+    const language=this._lang=['ru','en','he'].indexOf(this._card._language());
+    const help=$('.guide');
+    const uiKey=JSON.stringify([language,this._card._languageChoice(),identity,this._canReport(),!!this._hass.user?.is_admin,this._isDark(),config.title]);
+    if(uiKey!==this._uiKey){
+      this._uiKey=uiKey;
+      this._paintShell();
+      this._sendView();
+    }
     help.dir=language===2?'rtl':'ltr';
     help.querySelector('summary').textContent=['Как читать прогноз','Reading the forecast','איך לקרוא את התחזית'][language];
     help.querySelector('p').textContent=[
@@ -969,28 +1387,6 @@ class SolarYieldForecastPanel extends HTMLElement {
       'Power in kW is the output at a given moment. Energy in kWh is the total over a period. The live forecast changes with weather updates. Compare the saved forecast with readings for the same day to check accuracy.',
       'הספק בקילוואט הוא הייצור ברגע מסוים. אנרגיה בקוט״ש היא הסכום לתקופה. התחזית מתעדכנת עם מזג האוויר. לבדיקת הדיוק יש להשוות תחזית שמורה למדידות מאותו יום.'
     ][language];
-    const settings=this.shadowRoot.querySelector('.settings');
-    const energy=this.shadowRoot.querySelector('.energy');
-    energy.hidden=!this._hass.user?.is_admin||!this._config().entry_id;
-    energy.title=label==='Настройки'?'Энергобаланс':label==='הגדרות'?'מאזן אנרגיה':'Energy balance';
-    energy.setAttribute('aria-label',energy.title);
-    energy.querySelector('span').textContent=energy.title;
-    energy.onclick=()=>this._loadBalance();
-    if(energy.hidden&&this._balance){this._balance.remove();this._balance=null;this._card.style.display='';}
-    settings.hidden=!this._hass.user?.is_admin;
-    settings.title=label;settings.setAttribute('aria-label',label);
-    settings.querySelector('span').textContent=label;
-    const config=solarPanelCardConfig(this._config());
-    const signature=JSON.stringify(config);
-    if(!this._card){
-      this._card=document.createElement('solar-comparison-card');
-      this._card.setConfig(config);
-      this.shadowRoot.querySelector('main').append(this._card);
-      this._signature=signature;
-    }else if(this._signature!==signature){
-      this._card.setConfig(config);this._signature=signature;
-    }
-    this._card.hass=this._hass;
     if(!this._dashboardStarted){
       this._dashboardStarted=true;
       this._ensureManagedDashboard().catch(error=>console.warn('Solar Yield Forecast: dashboard setup failed',error));
