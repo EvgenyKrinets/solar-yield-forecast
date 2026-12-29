@@ -359,14 +359,20 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         self._balance = settings(current)
         sections = ["site", "meters", "rates", "targets", "economics"]
         if current.get("country") == "IL" or current.get("time_zone") == "Asia/Jerusalem" or "tariff_watch" in self._balance:
-            sections.append("tariff_watch")
-            if self._balance.get("tariff_watch", {}).get("enabled"):
-                sections.append("tariff_review")
+            sections.append("israel_tariffs")
         return self.async_show_menu(step_id="init", menu_options=sections)
 
     def _watch(self):
         coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
         return getattr(coordinator, "tariff_watch", None)
+
+    async def async_step_israel_tariffs(self, user_input=None):
+        """Build the submenu from the latest local proposals without starting a scan."""
+        sections = ["tariff_watch"]
+        watch = self._watch()
+        if watch and watch.enabled and (await watch.load()).get("pending"):
+            sections.append("tariff_review")
+        return self.async_show_menu(step_id="israel_tariffs", menu_options=sections)
 
     async def async_step_tariff_watch(self, user_input=None):
         from datetime import datetime
@@ -381,7 +387,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
             # Changing preferences triggers one background refresh via the entry listener.
             if values == prefs and values["enabled"] and user_input.get("check_now"):
                 watch.configure(force=True)
-            return await self._save_balance({"tariff_watch": values})
+            return await self._save_balance({"tariff_watch": values}, back=self.async_step_israel_tariffs)
         state = await watch.load()
         last = state.get("checked")
         stamp = datetime.fromtimestamp(last, watch.tz).strftime("%Y-%m-%d %H:%M") if last else "—"
@@ -403,17 +409,17 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
     async def async_step_tariff_review(self, user_input=None):
         watch = self._watch()
         if not watch or not watch.enabled:
-            return self.async_abort(reason="watch_unavailable")
+            return await self.async_step_israel_tariffs()
         if user_input is not None:
             if user_input.get("apply") and user_input.get("ignore"):
                 return self.async_abort(reason="review_conflict")
             if user_input.get("apply") or user_input.get("ignore"):
                 if not await watch.decide(self._review, user_input.get("apply", False)):
                     return self.async_abort(reason="review_stale")
-            return await self.async_step_init()
+            return await self.async_step_israel_tariffs()
         state = await watch.load()
         if not state.get("pending"):
-            return self.async_abort(reason="review_empty")
+            return await self.async_step_israel_tariffs()
         self._review = state["pending"][0]
         fields = {}
         if self._review["safe"]:
@@ -422,18 +428,18 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         return self.async_show_form(step_id="tariff_review", data_schema=vol.Schema(fields),
             description_placeholders={"proposal": watch.review_text(state["pending"])})
 
-    async def _save_section(self, changes):
+    async def _save_section(self, changes, *, back=None):
         """Commit one section immediately and keep this options flow open."""
         entry = self.config_entry
         self.hass.config_entries.async_update_entry(
             entry, options={**entry.options, **changes}
         )
-        return await self.async_step_init()
+        return await (back or self.async_step_init)()
 
-    async def _save_balance(self, values):
+    async def _save_balance(self, values, *, back=None):
         # Merge with the latest options, including other sections just saved.
         current = settings({**self.config_entry.data, **self.config_entry.options})
-        return await self._save_section({"balance": {**current, **values}})
+        return await self._save_section({"balance": {**current, **values}}, back=back)
 
     async def async_step_meters(self, user_input=None):
         errors = {}

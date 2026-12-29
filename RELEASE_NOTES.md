@@ -1,19 +1,13 @@
-## Solar Yield Forecast 1.17.1
+## Solar Yield Forecast 1.17.2
 
 ### Русский
 
-Solar Forecast показывает будущие изменения бытового тарифа, системного сбора и НДС сразу после проверки официальной публикации. В одном уведомлении видны даты и цены на несколько месяцев вперёд, даже если после повышения цена вернётся к прежней.
-
-В разделе **Проверить изменения тарифов** подтвердите или пропустите каждую дату по очереди. После решения снова откройте этот раздел для следующей даты. Solar пересчитает оставшиеся предложения с учётом вашего выбора. Согласованный заранее тариф действует только с указанного месяца. Изменения в середине месяца требуют ручной сверки.
+В настройках интеграции откройте **Тарифы Израиля**. Пункт **Настройки мониторинга** доступен всегда. **Подтверждение новых тарифов** появляется, когда есть изменения для рассмотрения, в том числе на будущие месяцы. После подтверждения или пропуска последнего предложения этот пункт исчезает. Если отложить решение, предложение останется доступным.
 
 ### English
 
-Solar Forecast now lists upcoming changes to the residential electricity price, system fee and VAT together as soon as the official publications are checked. The notice shows each date and price, including a return to an earlier price after a temporary increase.
-
-Use **Review rate changes** to accept or skip each date in order. Reopen the same section for the next date. Solar recalculates the remaining proposals after each decision. Approved prices take effect only in the specified month. Mid-month changes require manual review.
+Open **Israeli tariffs** in the integration options. **Monitoring settings** is always available. **Confirm new rates** appears when there are pending changes, including future prices. It disappears after you accept or skip the last proposal. Deferred proposals stay available.
 
 ### עברית
 
-לאחר בדיקת הפרסומים הרשמיים, Solar Forecast מציגה בהודעה אחת את מועדי השינויים העתידיים בתעריף הביתי, בתעריף השימוש המערכתי ובמע״מ. גם חזרה למחיר הקודם אחרי עלייה זמנית תופיע מראש.
-
-במסך **בדיקת שינויים בתעריפים** אפשר לאשר כל תאריך או לדלג עליו לפי סדר התאריכים. פתחו שוב את המסך לתאריך הבא. ההצעות הנותרות מחושבות מחדש אחרי כל החלטה. מחיר שאושר מראש יחול רק מהחודש שצוין. שינוי באמצע החודש מחייב בדיקה ידנית.
+בהגדרות האינטגרציה פתחו את **תעריפי ישראל**. האפשרות **הגדרות מעקב** זמינה תמיד. האפשרות **אישור תעריפים חדשים** מופיעה רק כשיש שינויים שממתינים להחלטה, כולל שינויים לחודשים הבאים. לאחר אישור ההצעה האחרונה או דילוג עליה, האפשרות נעלמת. הצעה שהחלטתם לדחות למועד מאוחר יותר תישאר זמינה.

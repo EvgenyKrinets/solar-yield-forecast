@@ -241,8 +241,7 @@
           "rates": "Prices and discount schedule",
           "targets": "Monthly export targets",
           "economics": "Investment and battery",
-          "tariff_watch": "Monitor Israeli tariffs",
-          "tariff_review": "Review rate changes"
+          "israel_tariffs": "Israeli tariffs"
         }
       },
       "meters": {
@@ -381,8 +380,15 @@
           "temp_loss": "Enter the magnitude of the Pmax temperature coefficient from the panel datasheet. Enter 0.26 for −0.26%/°C. Zero assumes 0.26 for 670 W modules and 0.35 otherwise. Wattage alone does not determine this value."
         }
       },
+      "israel_tariffs": {
+        "title": "Israeli tariffs",
+        "menu_options": {
+          "tariff_watch": "Monitoring settings",
+          "tariff_review": "Confirm new rates"
+        }
+      },
       "tariff_watch": {
-        "title": "Monitor Israeli tariffs",
+        "title": "Monitoring settings",
         "description": "Daily checks of the residential electricity price, system fee and VAT. Set your supplier discounts, using 0 for the full price. Checks never apply prices automatically. Last successful check · {checked}",
         "data": {
           "enabled": "Check official publications daily",
@@ -400,7 +406,7 @@
         }
       },
       "tariff_review": {
-        "title": "Review rate changes",
+        "title": "Confirm new rates",
         "description": "{proposal}\n\nOnly the prices shown will change. Export, Urban and discount hours stay as configured. Leave both switches off to decide later.",
         "data": {
           "apply": "Apply these prices from the date shown",
@@ -428,7 +434,6 @@
     },
     "abort": {
       "watch_unavailable": "Enable monitoring on a loaded installation first.",
-      "review_empty": "There are no pending changes. Check the last successful scan in Monitor Israeli tariffs.",
       "review_stale": "Prices or sources changed, or verification failed. Reopen the proposal before applying.",
       "review_conflict": "Choose either apply or ignore."
     }

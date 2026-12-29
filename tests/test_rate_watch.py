@@ -209,6 +209,53 @@ def test_watcher_persistence_revalidation_and_explicit_approval(watcher):
     asyncio.run(run())
 
 
+def test_tariff_submenu_only_offers_pending_decisions(watcher):
+    from test_config_flow_api import _options_flow
+
+    m, hass, entry, fetch, _, _, write = watcher
+    watch = m.TariffWatch(hass, entry, None)
+    flow = _options_flow(DOMAIN=m.DOMAIN,
+                         vol=SimpleNamespace(Required=lambda key, **kw: key, Schema=dict),
+                         selector=SimpleNamespace(BooleanSelector=bool))
+    flow.config_entry = entry
+    flow.hass = hass
+    flow.async_show_form = lambda **kw: kw
+    flow.hass.data = {m.DOMAIN: {entry.entry_id: SimpleNamespace(tariff_watch=watch)}}
+    settings_only = {"step_id": "israel_tariffs", "menu_options": ["tariff_watch"]}
+    both = {"step_id": "israel_tariffs", "menu_options": ["tariff_watch", "tariff_review"]}
+
+    async def run():
+        original = entry.options
+        entry.options = {"country": "US"}
+        assert "israel_tariffs" not in (await flow.async_step_init())["menu_options"]
+        entry.options = {**original, "country": "IL"}
+        main = await flow.async_step_init()
+        assert main["menu_options"] == ["site", "meters", "rates", "targets", "economics", "israel_tariffs"]
+        assert await flow.async_step_israel_tariffs() == settings_only
+        assert await flow.async_step_tariff_review() == settings_only
+        fetch.assert_not_awaited()
+        fetch.return_value = [OLD, NEW, dict(NEW, effective="2027-02-01", energy="56.00")]
+        assert await watch.check()
+        assert await flow.async_step_israel_tariffs() == both
+        assert await flow.async_step_tariff_watch(dict(PREFS, language="ru", enabled=False)) == settings_only
+        assert await flow.async_step_tariff_watch(dict(PREFS, language="ru")) == both
+        assert write.call_count == 2
+        write.reset_mock()
+        assert await flow.async_step_init() == main
+        assert (await flow.async_step_tariff_review())["step_id"] == "tariff_review"
+        assert await flow.async_step_tariff_review({"apply": False, "ignore": False}) == both
+        write.assert_not_called()
+        assert await flow.async_step_tariff_review({"apply": True}) == both
+        assert "2027-02-01" in (await flow.async_step_tariff_review())["description_placeholders"]["proposal"]
+        assert await flow.async_step_tariff_review({"ignore": True}) == settings_only
+        assert await flow.async_step_israel_tariffs() == settings_only
+        assert await flow.async_step_tariff_review() == settings_only
+        write.assert_called_once()
+        assert fetch.await_count == 2
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("accept_january", [True, False])
 def test_two_upcoming_months_announced_together_confirmed_separately(watcher, accept_january):
     m, hass, entry, fetch, notices, disk, write = watcher
@@ -225,6 +272,7 @@ def test_two_upcoming_months_announced_together_confirmed_separately(watcher, ac
         assert await watch.check()
         jan, second = disk.data["pending"]
         message = notices.async_create.call_args.args[1]
+        assert "Настроить → Тарифы Израиля → Подтверждение новых тарифов" in message
         assert message.count("Будущее изменение") == 2
         assert message.index("2027-01-01") < message.index("2027-02-01")
         assert "2027-02-01" in watch.review_text(disk.data["pending"])

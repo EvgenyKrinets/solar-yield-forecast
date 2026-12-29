@@ -90,16 +90,14 @@ def test_home_assistant_location_is_default_and_manual_fallback_remains() -> Non
     assert 'step_id="init"' in source
 
 
-def test_confirm_saves_each_section_before_returning_to_menu():
-    """Exercise the options methods with HA's synchronous entry update contract."""
-    import asyncio
+def _options_flow(**extra):
     from types import SimpleNamespace
     from test_model import BASE
     from solar_yield_forecast.balance import METERS, settings
 
-    cls = _class(ast.parse(CONFIG_FLOW.read_text()), "SolarYieldOptionsFlow")
+    cls = _class(ast.parse(CONFIG_FLOW.read_text(encoding="utf-8")), "SolarYieldOptionsFlow")
     cls.bases = []
-    env = {"settings": settings, "METERS": METERS, "CONF_PANEL_GROUPS": "panel_groups"}
+    env = {"settings": settings, "METERS": METERS, "CONF_PANEL_GROUPS": "panel_groups", **extra}
     exec(compile(ast.Module([cls], type_ignores=[]), str(CONFIG_FLOW), "exec"), env)
     flow = env["SolarYieldOptionsFlow"]()
     entry = SimpleNamespace(data={"daily_sensor": "sensor.original"},
@@ -110,6 +108,14 @@ def test_confirm_saves_each_section_before_returning_to_menu():
         assert item is entry
         item.options = options
     flow.hass = SimpleNamespace(config_entries=SimpleNamespace(async_update_entry=update))
+    return flow
+
+
+def test_confirm_saves_each_section_before_returning_to_menu():
+    """Exercise the options methods with HA's synchronous entry update contract."""
+    import asyncio
+    flow = _options_flow()
+    entry = flow.config_entry
     menu = asyncio.run(flow.async_step_init())
     assert menu["step_id"] == "init"
     economics = dict(cost=90000, bat=30000, capacity=40, usable=36, commissioned="2026-01-01")
@@ -128,6 +134,25 @@ def test_confirm_saves_each_section_before_returning_to_menu():
     assert entry.options["site_name"] == "west"
     assert entry.options["balance"]["cost"] == 90000
     assert entry.data == {"daily_sensor": "sensor.original"}
+
+
+def test_israel_tariffs_menu_localization():
+    import json
+    folder = CONFIG_FLOW.parent
+    for path in [folder / "strings.json", *(folder / "translations").glob("*.json")]:
+        steps = json.loads(path.read_text(encoding="utf-8"))["options"]["step"]
+        main = steps["init"]["menu_options"]
+        assert not {"tariff_watch", "tariff_review"}.intersection(main)
+        group = steps["israel_tariffs"]
+        assert main["israel_tariffs"] == group["title"]
+        assert group["menu_options"] == {
+            key: steps[key]["title"] for key in ("tariff_watch", "tariff_review")
+        }
+        if path.stem == "ru":
+            assert group["title"] == "Тарифы Израиля"
+            assert list(group["menu_options"].values()) == [
+                "Настройки мониторинга", "Подтверждение новых тарифов"
+            ]
 
 
 def test_all_fields_have_localized_help():

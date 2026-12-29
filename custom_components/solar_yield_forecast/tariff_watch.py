@@ -19,11 +19,14 @@ _LOGGER = logging.getLogger(__name__)
 LINK = "/config/integrations/integration/solar_yield_forecast"
 WORDS = {
     "en": ("Electricity tariffs", "From", "Standard", "Discounted", "System fee",
-           "VAT", "agorot/kWh", "Review rate changes", "Check manually. Automatic entry is unavailable."),
+           "VAT", "agorot/kWh", "Configure → Israeli tariffs → Confirm new rates",
+           "Check manually. Automatic entry is unavailable."),
     "ru": ("Тарифы на электроэнергию", "С", "Обычная покупка", "Со скидкой", "Системный сбор",
-           "НДС", "агор/кВт·ч", "Проверить изменения тарифов", "Требуется ручная сверка. Применение недоступно."),
+           "НДС", "агор/кВт·ч", "Настроить → Тарифы Израиля → Подтверждение новых тарифов",
+           "Требуется ручная сверка. Применение недоступно."),
     "he": ("תעריפי חשמל", "מתאריך", "רכישה רגילה", "רכישה בהנחה", "שימוש מערכתי",
-           "מע״מ", "אגורות לקוט״ש", "בדיקת שינויים בתעריפים", "נדרשת בדיקה ידנית. לא ניתן להחיל עדכון."),
+           "מע״מ", "אגורות לקוט״ש", "הגדרה ← תעריפי ישראל ← אישור תעריפים חדשים",
+           "נדרשת בדיקה ידנית. לא ניתן להחיל עדכון."),
 }
 
 
