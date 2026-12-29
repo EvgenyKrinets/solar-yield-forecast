@@ -151,22 +151,54 @@ for (const lang of ['en', 'he']) {
     mount(browser, lang, false, gestures));
 }
 
+// The parent owns navigation. Only the report content and its month selector
+// live in the sandbox. Wait for the selected report, including direct entry.
+async function visit(panel, index) {
+  const parent = ({ 3: 1, 6: 7, 9: 4 })[index] ?? index;
+  const frame = panel.frameLocator('iframe');
+  const drawer = panel.locator('#drawer');
+  const open = panel.locator('#openNav');
+  await target(open);
+  await open.tap();
+  await drawer.waitFor();
+  const item = panel.locator('button[data-page="' + parent + '"]');
+  if (!await item.isVisible()) await panel.locator('#more').tap();
+  await target(item);
+  const label = await item.getAttribute('aria-label');
+  assert.ok(label);
+  await item.tap();
+  await drawer.waitFor({ state: 'hidden' });
+  if (parent === -1) await panel.locator('solar-comparison-card').waitFor();
+  else await frame.locator('main[data-page="' + parent + '"]').waitFor();
+  const title = panel.locator('h1');
+  assert.equal(await title.innerText(), label);
+  if (index !== parent) {
+    const child = frame.locator('button[data-child="' + index + '"]');
+    await target(child);
+    await child.tap();
+    await frame.locator('main[data-page="' + index + '"]').waitFor();
+    await title.filter({ hasNotText: new RegExp('^' + label + '$') }).waitFor();
+    assert.ok((await title.innerText()).trim());
+  }
+  assert.equal(await item.getAttribute('aria-current'), 'page');
+  assert.equal(await panel.locator('nav [aria-current="page"]').count(), 1);
+  return title.innerText();
+}
+
 async function balance({ page, panel }, lang) {
   const labels = languages[lang];
-  const energy = panel.locator('.energy');
-  await target(energy);
-  await energy.tap();
+  await visit(panel, 0);
   const frame = panel.frameLocator('iframe');
   const html = frame.locator('html');
-  const title = frame.locator('h1');
-  const open = frame.locator('#openNav');
-  const drawer = frame.locator('#drawer');
-  const more = frame.locator('#more');
+  const title = panel.locator('h1');
+  const open = panel.locator('#openNav');
+  const drawer = panel.locator('#drawer');
+  const more = panel.locator('#more');
   assert.equal(await title.innerText(), labels.overview);
   await checkLanguage(html, lang);
   await fits(page.locator('html'));
 
-  const table = frame.locator('table[data-responsive]');
+  const table = frame.locator('table[data-responsive]:has(tbody tr:nth-child(12))').first();
   await table.waitFor();
   assert.equal(await table.locator('tbody tr').count(), 12);
   assert.equal(await table.locator('th').first().innerText(), labels.month);
@@ -189,44 +221,55 @@ async function balance({ page, panel }, lang) {
     return getComputedStyle(el).direction === 'rtl' ? innerWidth - rect.right : rect.left;
   });
   assert.ok(Math.abs(edge) <= 1, 'drawer must align to the leading edge');
-  assert.equal(await more.getAttribute('aria-label'), labels.more);
-  await more.tap();
-  assert.equal(await more.getAttribute('aria-expanded'), 'true');
-  await page.keyboard.press('Escape');
-  assert.equal(await more.getAttribute('aria-expanded'), 'false');
-  assert.ok(await drawer.isVisible());
-  await frame.locator('#toggleNav').tap();
+  if (await more.isVisible()) {
+    assert.equal(await more.getAttribute('aria-label'), labels.more);
+    await target(more);
+    await more.tap();
+    assert.equal(await more.getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await more.getAttribute('aria-expanded'), 'false');
+    assert.ok(await drawer.isVisible());
+  }
+  await panel.locator('#toggleNav').tap();
   await drawer.waitFor({ state: 'hidden' });
 
-  for (const index of [9, 1, 2, 3, 4, 5, 6, 7, 8, 0]) {
-    await open.tap();
-    await drawer.waitFor();
-    const item = frame.locator('button[data-page="' + index + '"]');
-    if (!await item.isVisible()) await more.tap();
-    await target(item);
-    const expected = await item.getAttribute('aria-label');
+  for (const index of [9, 1, 3, 4, 5, 6, 7, 8, 0]) {
+    const expected = await visit(panel, index);
     if (index === 9) assert.equal(expected, labels.bill);
-    await item.tap();
-    await drawer.waitFor({ state: 'hidden' });
-    assert.equal(await title.innerText(), expected);
-    assert.equal(await item.getAttribute('aria-current'), 'page');
-    assert.equal(await frame.locator('nav [aria-current="page"]').count(), 1);
+    if (index === 7) {
+      const plan = frame.locator('#semPlan');
+      const choose = frame.locator('#selectPlan');
+      await plan.waitFor();
+      await target(choose);
+      assert.equal(await plan.getAttribute('data-selected'), 'false');
+      await choose.tap();
+      await frame.locator('#semPlan[data-selected="true"]').waitFor();
+      assert.match(await plan.getAttribute('data-mode'), /^[0456789]$/);
+      assert.match(await plan.getAttribute('data-morning'), /^(true|false)$/);
+      assert.match(await plan.getAttribute('data-reserve-w'), /^\d+$/);
+      assert.doesNotMatch(await plan.innerText(), /NaN|undefined|Infinity/);
+      await fits(html);
+      await choose.tap();
+      await frame.locator('#semPlan[data-selected="false"]').waitFor();
+    }
     const content = await frame.locator('main').innerText();
     assert.doesNotMatch(content, /NaN|undefined|Infinity/);
     if (lang !== 'ru') assert.doesNotMatch(content, /[А-Яа-яЁё]/);
     await fits(html);
+    await fits(panel);
   }
 
   const next = lang === 'he' ? 'en' : 'he';
-  await frame.locator('header select').last().selectOption(next === 'en' ? '1' : '2');
+  await panel.locator('#uiLanguage').selectOption(next);
+  await frame.locator('html[lang="' + next + '"]').waitFor();
+  assert.equal(await panel.locator('header').getAttribute('dir'), languages[next].dir);
   assert.equal(await title.innerText(), languages[next].overview);
   await checkLanguage(html, next);
 }
 
 async function returnToForecast({ panel, card }, lang) {
-  await panel.locator('.energy').tap();
-  await panel.frameLocator('iframe').locator('#openNav').waitFor();
-  await panel.locator('main section button.action').first().tap();
+  await visit(panel, 0);
+  await visit(panel, -1);
   await card.waitFor();
   // Give ResizeObserver and the next paint a chance to report any layout loop.
   const sizes = await card.evaluate(async el => {
@@ -246,7 +289,7 @@ async function returnToForecast({ panel, card }, lang) {
 }
 
 for (const lang of Object.keys(languages)) {
-  test(lang + ' · balance drawer, ten pages and responsive tables', () =>
+  test(lang + ' · balance drawer, contextual reports and responsive tables', () =>
     mount(browser, lang, false, app => balance(app, lang)));
   test(lang + ' · return to forecast without layout errors', () =>
     mount(browser, lang, false, app => returnToForecast(app, lang)));
@@ -256,7 +299,7 @@ test('landscape · switching RU → HE → EN in the forecast panel', () =>
   mount(browser, 'ru', true, async ({ page, card, panel, device }) => {
     assert.equal(await page.evaluate(() => innerWidth), device.viewport.width);
     for (const lang of ['ru', 'he', 'en']) {
-      await card.locator('.language-picker').selectOption(lang);
+      await panel.locator('#uiLanguage').selectOption(lang);
       await checkLanguage(card.locator('ha-card'), lang);
       assert.equal(await panel.locator('header').getAttribute('dir'), languages[lang].dir);
       assert.equal(await card.locator('.hourly-comparison summary').innerText(), languages[lang].hourly);
@@ -285,7 +328,7 @@ for (const lang of ['ru', 'en', 'he']) {
           return data;
         };
       });
-      await panel.locator('.energy').tap();
+      await visit(panel, 0);
       const frame=panel.frameLocator('iframe');
       const main=frame.locator('main');
       const copy=await main.innerText();
@@ -310,22 +353,14 @@ test('tariff estimates, SEM schedule and saved comparison on iPhone', () =>
         return report;
       }};
     });
-    await panel.locator('.energy').tap();
     const frame = panel.frameLocator('iframe');
-    async function visit(i) {
-      await frame.locator('#openNav').tap();
-      const item = frame.locator('button[data-page="'+i+'"]');
-      if (!await item.isVisible()) await frame.locator('#more').tap();
-      await item.tap();
-      await frame.locator('#drawer').waitFor({ state: 'hidden' });
-    }
-    await visit(8);
+    await visit(panel, 8);
     const body = await frame.locator('main').innerText();
     assert.match(body, /23:37–07:15/);
     assert.match(body, /отличается/);
     assert.match(body, /23:00–07:00/);
     await fits(frame.locator('html'));
-    await visit(9);
+    await visit(panel, 9);
     const input = name => frame.locator('#inv-' + name);
     await input('from').fill('2026-10-22');
     await input('to').fill('2026-10-22');
@@ -343,4 +378,33 @@ test('tariff estimates, SEM schedule and saved comparison on iPhone', () =>
     assert.match(result, /1,2345 кВт·ч/);
     assert.match(result, /30,9%/);
     assert.match(result, /оценочной/);
+  }));
+
+
+test('landscape · overflow menu and theme on direct report entry', () =>
+  mount(browser, 'he', true, async ({ page, panel, card }) => {
+    const more = panel.locator('#more');
+    const theme = panel.locator('#theme');
+    await panel.locator('#openNav').tap();
+    await target(more);
+    assert.equal(await more.getAttribute('aria-label'), languages.he.more);
+    await more.tap();
+    assert.equal(await more.getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await more.getAttribute('aria-expanded'), 'false');
+    assert.ok(await panel.locator('#drawer').isVisible());
+    await panel.locator('#toggleNav').tap();
+    await panel.locator('#drawer').waitFor({ state: 'hidden' });
+    await target(theme);
+    await theme.tap();
+    assert.equal(await theme.getAttribute('aria-pressed'), 'true');
+    await visit(panel, 4);
+    const frame = panel.frameLocator('iframe');
+    await frame.locator('body.dark').waitFor();
+    await theme.tap();
+    await frame.locator('body:not(.dark)').waitFor();
+    assert.equal(await theme.getAttribute('aria-pressed'), 'false');
+    await visit(panel, -1);
+    await checkLanguage(card.locator('ha-card'), 'he');
+    await fits(page.locator('html'));
   }));

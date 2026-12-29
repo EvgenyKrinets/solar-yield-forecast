@@ -24,7 +24,7 @@ class RecorderTests(IsolatedAsyncioTestCase):
         self.addCleanup(directory.cleanup)
         self.hass = HomeAssistant(directory.name)
         self.addAsyncCleanup(self.hass.async_stop, force=True)
-        self.entry = SimpleNamespace(entry_id="test", title="Roof")
+        self.entry = SimpleNamespace(entry_id="test", title="Roof", options={}, data={})
         self.coordinator = SimpleNamespace(config={}, groups=[], data=None,
                                            last_update_success=False, recalculation={},
                                            tz=timezone.utc, async_add_listener=Mock())

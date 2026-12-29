@@ -214,7 +214,7 @@ function balanceModel(year=2026){
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
    options:{load:38,capacity:40,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,solarGeometry,energyCurve,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,monthData,physicalSlot,clockLabels,measuredHours,planMorning,configureMorning,scheduledStep,rankModes})',{fixture},{timeout:2000});
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,solarGeometry,energyCurve,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,monthData,physicalSlot,clockLabels,measuredHours,planMorning,configureMorning,scheduledStep,rankModes,semAdvice,selectRecommended,modelChoice,modelChoices,morningSchedule})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -627,4 +627,77 @@ test('January weather horizon, a single remaining day, and polar darkness conser
  assert.equal(dark.values[1][0],0);
  assert.equal(dark.values[1][2],5);
  assert.ok(Math.abs(dark.values[2].reduce((a,b)=>a+b)-270)<1e-7);
+});
+
+test('SEM advice separates export priority, power limits and battery reserve',()=>{
+ const {semAdvice,c,dispatch,data}=balanceModel();
+ c.cap=15;
+ const advice=s=>semAdvice(11,{s,sell:false,morningExport:0});
+ for(const [s,w,target] of [[0,0,null],[4,0,null],[5,0,null],[6,15000,15000],[7,15000,15000],[8,7500,7500],[9,11250,null]]){
+   const p=advice(s);
+   assert.equal(p.reserveW,w);
+   assert.equal(p.targetW,target);
+   assert.equal(p.capW,15000);
+   assert.equal(p.advisoryOnly,true);
+   assert.equal(p.exportControl,w>0);
+   assert.equal(p.gridCharge,s===5);
+ }
+ const r=data.rates[11];
+ const flow=dispatch(14,2,0,1,8,false,r);
+ assert.equal(flow.charge,4.5);
+ assert.equal(flow.exp,7.5);
+ assert.equal(dispatch(14,2,c.usable,1,8,false,r).exp,12);
+ const constrained=dispatch(24,12,0,1,8,false,r);
+ assert.equal(constrained.exp,6.5);
+ c.cap=18;
+ assert.equal(advice(6).targetW,null);
+ assert.equal(advice(8).targetW,9000);
+});
+
+test('night hold depends on tariff economics and enabled start nights, not grid charge',()=>{
+ const {semAdvice,data,c}=balanceModel();
+ const r=data.rates[11];
+ const plan=s=>semAdvice(11,{s,sell:true,morningExport:2.5});
+ Object.assign(r,{start_minute:37,end_minute:15,night:.25,day:.9});
+ assert.equal(plan(7).nightHold,true);
+ assert.equal(plan(7).gridCharge,false);
+ assert.equal(plan(5).nightHold,false);
+ assert.equal(plan(5).gridCharge,true);
+ assert.equal(plan(7).discount.start,1417);
+ assert.equal(plan(7).discount.end,435);
+ assert.equal(plan(4).morning,true);
+ assert.equal(plan(4).morningKwh,2.5);
+ assert.ok(plan(4).minSoc>=.09999);
+ r.night=.89;
+ assert.equal(plan(7).nightHold,false);
+ for(let i=0;i<7;i++)r['week'+i]=false;
+ assert.equal(plan(5).gridCharge,false);
+});
+
+test('applying and clearing the optimal pair affects just the selected month',()=>{
+ const {modelChoice,modelChoices,selectRecommended,sim,rankModes,compareMonth}=balanceModel();
+ const prior=sim(11),neighbor=sim(10);
+ const {best}=rankModes(11);
+ selectRecommended(11);
+ assert.equal(modelChoice(11).s,best.s);
+ assert.equal(modelChoice(11).sell,best.sell);
+ assert.equal(sim(11).net,best.net);
+ assert.equal(rankModes(11).selected.net,best.net);
+ assert.equal(compareMonth(11).current.s,best.s);
+ assert.equal(sim(10).net,neighbor.net);
+ assert.equal(modelChoices.has(10),false);
+ selectRecommended(11);
+ assert.equal(modelChoices.size,0);
+ assert.equal(sim(11).net,prior.net);
+ assert.equal(compareMonth(11).current.s,0);
+});
+
+test('model morning rows reconcile with total morning export; no rows on disabled days',()=>{
+ const {sim,morningSchedule}=balanceModel();
+ const active=sim(5,6,true);
+ const schedule=morningSchedule(5,active);
+ assert.ok(schedule.length>0);
+ assert.ok(schedule.every(d=>d.date.startsWith('2026-06')&&d.starts.every(x=>/^\d\d:\d\d/.test(x))));
+ assert.ok(Math.abs(schedule.reduce((n,d)=>n+d.kwh,0)-active.morningExport)<1e-6);
+ assert.equal(morningSchedule(5,sim(5,6,false)).length,0);
 });

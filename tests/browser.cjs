@@ -37,9 +37,9 @@ const fs=require('node:fs');
    assert.equal(metrics.rows,width<580?2:1);
    assert.equal(await page.locator('.day').count(),8);
    assert.equal(await page.locator('.today-area').count(),1);
-   assert.equal(await page.locator('[data-series="yesterday"]').getAttribute('stroke'),'#3478f6');
-   assert.equal(await page.locator('[data-series="today"]').getAttribute('stroke'),'#ff9e3d');
-   assert.equal(await page.locator('[data-series="forecast"]').getAttribute('stroke'),'#16a06a');
+   assert.equal(await page.locator('[data-series="yesterday"]').getAttribute('stroke'),'#8194ad');
+   assert.equal(await page.locator('[data-series="today"]').getAttribute('stroke'),'#3264db');
+   assert.equal(await page.locator('[data-series="forecast"]').getAttribute('stroke'),'#11977d');
    await svg.dispatchEvent('pointermove',{clientX:box.x+box.width/2,clientY:box.y+60});
    await page.waitForFunction(()=>document.querySelector('solar-comparison-card').shadowRoot.querySelector('.chart-tooltip').style.display==='block');
    const text=await page.locator('.chart-tooltip').innerText();assert.match(text,/4.00/);
@@ -242,7 +242,9 @@ const fs=require('node:fs');
    const oldFetch=window.fetch;
    window.fetch=(url,...args)=>String(url).includes('/balance.html')?Promise.resolve(new Response(balanceHtml)):oldFetch(url,...args);
    panel.panel={config:{...panel.panel.config,entry_id:'test'}};
+   window.reportCalls=[];
    panel.hass={...panel.hass,language:'ru',callApi:async(method,path)=>{
+     window.reportCalls.push({method,path});
      if(!path.includes('/balance/'))return {};
      return {observed:{'2026-12-02':{kw:11.75,time:'12:30'}},year:2026,today:'2026-12-15',hour:15,latitude:31,longitude:35,offset:Array(12).fill(2),
        groups:[[48,30,180,32.16]],options:{commissioned:'2026-09-01',cost:100000,bat:30000,capacity:40,usable:36,eff:90,wear:.06,limit:10,load:38,annual:0,cap:15,inverter:25,fade:1},
@@ -251,39 +253,82 @@ const fs=require('node:fs');
    }};
  },balanceHtml);
  const app=page.locator(panelTag);
- await app.locator('.energy').click();
  const frame=app.frameLocator('iframe');
- const openNav=frame.locator('#openNav');
- const extra=frame.locator('#more');
+ const openNav=app.locator('#openNav');
+ const extra=app.locator('#more');
+ const drawer=app.locator('#drawer');
+ const languagePicker=app.locator('#uiLanguage');
+ const theme=app.locator('#theme');
  const navigate=async i=>{
+   const parent=({3:1,6:7,9:4})[i]??i;
    const mobile=await openNav.isVisible();
-   if(mobile)await openNav.click();
-   const item=frame.locator('button[data-page="'+i+'"]');
+   if(mobile){
+     await openNav.click();
+     await drawer.waitFor();
+   }
+   const item=app.locator('button[data-page="'+parent+'"]');
    if(!await item.isVisible())await extra.click();
    assert.ok(await item.evaluate(el=>el.offsetWidth>=44&&el.offsetHeight>=44));
+   const label=await item.getAttribute('aria-label');
+   assert.ok(label);
    await item.click();
-   if(mobile)assert.equal(await frame.locator('dialog').isVisible(),false);
-   assert.equal(await frame.locator('nav [aria-current="page"]').textContent(),await frame.locator('h1').innerText());
+   if(mobile)await drawer.waitFor({state:'hidden'});
+   if(parent>=0)await frame.locator('main[data-page="'+parent+'"]').waitFor();
+   else await app.locator('solar-comparison-card').waitFor();
+   const title=app.locator('h1');
+   assert.equal(await title.innerText(),label);
+   if(i!==parent){
+     const link=frame.locator('button[data-child="'+i+'"]');
+     assert.ok(await link.evaluate(el=>el.offsetWidth>=44&&el.offsetHeight>=44));
+     await link.click();
+     await frame.locator('main[data-page="'+i+'"]').waitFor();
+     await title.filter({hasNotText:new RegExp('^'+label+'$')}).waitFor();
+     assert.ok((await title.innerText()).trim());
+   }
+   assert.equal(await app.locator('nav [aria-current="page"]').count(),1);
+   assert.equal(await item.getAttribute('aria-current'),'page');
  };
+ const language=async lang=>{
+   await languagePicker.selectOption(lang);
+   const dir=lang==='he'?'rtl':'ltr';
+   await frame.locator('html[lang="'+lang+'"][dir="'+dir+'"]').waitFor();
+   assert.equal(await app.locator('header').getAttribute('dir'),dir);
+ };
+ // Check the single panel menu across the desktop and mobile breakpoints.
+ await page.setViewportSize({width:390,height:340});
+ await app.evaluate(el=>el.scrollIntoView({block:'start'}));
  await openNav.waitFor({timeout:5000});
  await openNav.click();
- await app.locator("iframe").evaluate(el=>el.scrollIntoView({block:"center"}));
  await extra.click();
  assert.equal(await extra.getAttribute('aria-expanded'),'true');
+ assert.equal(await app.locator('button[data-page]').count(),7);
+ assert.equal(await app.locator('button[data-page="2"]').count(),0);
  await page.keyboard.press('Escape');
  assert.equal(await extra.getAttribute('aria-expanded'),'false');
+ assert.ok(await drawer.isVisible());
  await page.keyboard.press('Escape');
- await frame.locator('dialog').waitFor({state:'hidden'});
+ await drawer.waitFor({state:'hidden'});
  await page.setViewportSize({width:1360,height:900});
- const toggle=frame.locator('#toggleNav');
+ await openNav.waitFor({state:'hidden'});
+ const toggle=app.locator('#toggleNav');
  await toggle.click();
  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
  await navigate(1);
+ assert.equal(await app.locator('iframe').getAttribute('sandbox'),'allow-scripts');
+ assert.equal(await app.locator('#year').inputValue(),'2026');
+ assert.equal(await frame.locator('nav:visible').count(),0);
+ for(const dark of [true,false]){
+   await theme.click();
+   assert.equal(await theme.getAttribute('aria-pressed'),String(dark));
+   await frame.locator(dark?'body.dark':'body:not(.dark)').waitFor();
+ }
  await toggle.click();
  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
  await page.setViewportSize({width:390,height:500});
- for(let i=0;i<10;i++){
+ await openNav.waitFor();
+ for(const i of [0,1,3,4,5,6,7,8,9]){
    await navigate(i);
+   assert.equal(await frame.getByRole('button',{name:/Утренняя продажа из батареи · (Вкл|Выкл)|Заряжать батарею только избытком|Сначала заряжать батарею/}).count(),0);
    assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
    if(i===1){
      const day=frame.locator('.day-picker select');
@@ -299,12 +344,27 @@ const fs=require('node:fs');
    }
    if(i===7){
      assert.match(await frame.locator('.winner').innerText(),/Лучший результат в модели/);
-     await frame.locator('.winner summary').first().click();
-     assert.equal(await frame.locator('.winner table tbody tr').count(),14);
-     assert.equal(await frame.locator('.winner table tbody tr').first().locator('strong svg path').count(),1);
-     await frame.getByRole('button',{name:/Утренняя продажа из батареи · Выкл/}).click();
+     await frame.locator('.winner .ranking summary').first().click();
+     assert.equal(await frame.locator('.winner .ranking table tbody tr').count(),14);
+     assert.equal(await frame.locator('.winner .ranking table tbody tr').first().locator('strong svg path').count(),1);
+     const sem=frame.locator('#semPlan');
+     const choose=frame.locator('#selectPlan');
+     await sem.waitFor();
+     assert.equal(await sem.getAttribute('data-selected'),'false');
+     const before=await page.evaluate(()=>[window.reportCalls,window.panelMessages,window.recalculateCall]);
+     await choose.click();
+     await frame.locator('#semPlan[data-selected="true"]').waitFor();
+     const selected=await sem.evaluate(el=>({...el.dataset}));
+     assert.match(selected.mode,/^[0456789]$/);
+     assert.match(selected.morning,/^(true|false)$/);
+     const expectedReserve={0:0,4:0,5:0,6:15000,7:15000,8:7500,9:11250};
+     assert.equal(selected.reserveW,String(expectedReserve[selected.mode]));
+     assert.match(await choose.innerText(),/Сбросить выбор/);
+     await choose.click();
+     await frame.locator('#semPlan[data-selected="false"]').waitFor();
+     assert.deepEqual(await page.evaluate(()=>[window.reportCalls,window.panelMessages,window.recalculateCall]),before,
+       'Simulating a plan must not send commands to Home Assistant');
      assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
-     await frame.getByRole('button',{name:/Утренняя продажа из батареи · Вкл/}).click();
    }
    if(i===9){
      await frame.locator('#inv-from').fill('2026-09-30');
@@ -350,22 +410,17 @@ const fs=require('node:fs');
      assert.equal(await frame.locator('#inv-fixed').inputValue(),'5,10');
      await exporter.click();
    }
+   if(i===5)assert.match(await frame.locator("main").innerText(),/износа батареи за разряд 10/);
    if(i===6){
      await frame.getByRole('button',{name:'Батарея',exact:true}).last().click();
      assert.match(await frame.locator('main').innerText(),/Лучшая из проверенных/);
      assert.match(await frame.locator('main').innerText(),/0 \/ 12/);
-     await frame.getByRole('button',{name:/Заряжать батарею только избытком/}).click();
-     assert.match(await frame.locator('main').innerText(),/затем экспорт до лимита/);
-     assert.match(await frame.locator('main').innerText(),/износа батареи за разряд 10/);
-     await frame.getByRole('button',{name:/Утренняя продажа из батареи · Выкл/}).click();
-     assert.match(await frame.locator('main').innerText(),/Дополнительная выгода за месяц/);
-     assert.match(await frame.locator('main').innerText(),/Минимальный заряд 10/);
-     await frame.getByRole('button',{name:'Сначала заряжать батарею'}).click();
-     await frame.getByRole('button',{name:/Утренняя продажа из батареи · Вкл/}).click();
-     assert.doesNotMatch(await frame.locator('main').innerText(),/Дополнительная выгода за месяц/);
      assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
    }
-   if(i===2){
+   if(i===0){
+     const details=frame.locator('details.export-details');
+     if(!await details.evaluate(el=>el.open))await details.locator('summary').first().click();
+     await frame.locator('#bill').waitFor();
      assert.match(await frame.locator('#bill').innerText(),/351,41/);
      await frame.locator('.checkbill').first().fill('1500');
      assert.match(await frame.locator('#bill').innerText(),/523,49/);
@@ -373,21 +428,37 @@ const fs=require('node:fs');
      assert.match(await frame.locator('#bill').innerText(),/14,15/);
    }
  }
- await frame.locator('header select').last().selectOption('2');
- assert.equal(await frame.locator('html').getAttribute('dir'),'rtl');
- await frame.locator('header select').last().selectOption('1');
- assert.equal(await frame.locator('html').getAttribute('dir'),'ltr');
- for(const [language,width] of [['0',320],['1',390],['2',430]]){
+ await language('he');
+ await language('en');
+ for(const [lang,width] of [['ru',320],['en',390],['he',430]]){
    await page.setViewportSize({width,height:820});
-   assert.ok(await app.locator('main section button.action').evaluateAll(btns=>btns.length===2&&btns.every(b=>b.scrollWidth<=b.clientWidth+1&&b.clientHeight>=44)));
-   await frame.locator('header select').last().selectOption(language);
-   for(let i=0;i<10;i++){
+   await language(lang);
+   for(const selector of ['#openNav','#uiLanguage','#theme','#year','#refresh']){
+     const control=app.locator(selector);
+     const box=await control.boundingBox();
+     assert.ok(box && box.width>=44 && box.height>=44,selector+' '+JSON.stringify(box));
+   }
+   for(const i of [0,1,3,4,5,6,7,8,9]){
      await navigate(i);
      if(i===9)await frame.locator('.bill-tabs button').last().click();
-     const overflow=await frame.locator('html').evaluate(el=>el.scrollWidth-el.clientWidth);
-     assert.ok(overflow<3,'Overflow '+overflow+' on page '+i+' width '+width);
-     if(language!=='0')assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity|[А-Яа-яЁё]/);
+     for(const el of [app, frame.locator('html')]){
+       const overflow=await el.evaluate(node=>node.scrollWidth-node.clientWidth);
+       assert.ok(overflow<3,'Overflow '+overflow+' on page '+i+' width '+width);
+     }
+     if(lang!=='ru')assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity|[А-Яа-яЁё]/);
    }
  }
+ await navigate(-1);
+ assert.equal(await app.locator('ha-card').getAttribute('lang'),'he');
+ await languagePicker.selectOption('auto');
+ assert.equal(await app.locator('ha-card').getAttribute('lang'),'ru');
+ await navigate(0);
+ // A role downgrade removes both the privileged report and its actions.
+ await app.evaluate(el=>{el.hass={...el.hass,user:{...el.hass.user,is_admin:false}}});
+ await app.locator('iframe').waitFor({state:'detached'});
+ await app.locator('solar-comparison-card').waitFor();
+ await page.setViewportSize({width:1360,height:1000});
+ await openNav.waitFor({state:'hidden'});
+ assert.equal(await app.locator('.settings:visible, .energy:visible, nav [data-page]:not([data-page="-1"]):visible').count(),0);
  assert.deepEqual(errors,[]);await browser.close();console.log('Browser: curves, readable fonts, responsive bars, hover, compact, invalid timestamps, refresh failure passed');
 })().catch(e=>{console.error(e);process.exit(1)});
