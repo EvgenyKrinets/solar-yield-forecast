@@ -98,6 +98,8 @@ def test_full_reserve_never_discharges_and_does_not_offer_morning_sale():
     assert day["s"] == 0 and not day["sell"]
     assert day["start_pct"] == day["min_pct"] == day["end_pct"] == 100
     assert day["wear"] == day["morning_kwh"] == 0
+    assert day["home_kwh"] == 0 and day["min_time"] is None
+    assert day["morning_gain"] is None and day["morning_effect"] is None
 
 
 def test_below_reserve_does_not_create_phantom_charge_or_discharge():
@@ -120,6 +122,7 @@ def test_morning_sale_reserves_household_demand_and_uses_last_available_hour():
     assert sell["morning_slots"] == ["05:00"]
     assert sell["morning_kwh"] == 3 and sell["export_kwh"] == 18
     assert sell["energy"] == 40 and sell["min_pct"] == 75
+    assert sell["home_kwh"] == 2 and sell["min_time"] == "06:00"
     assert sell["import_kwh"] == 0
     keep = _dispatch(rows, options(), RATES, 35, 0, False)
     assert keep["export_kwh"] == 15 and keep["energy"] == 40
@@ -200,6 +203,7 @@ def test_switch_threshold_rejects_small_advantage_when_target_already_met():
     assert met["threshold"] == pytest.approx(5 / 31)
     assert met["delta"] == pytest.approx(.01)
     assert met["s"] == 0 and met["held"]
+    assert met["morning_gain"] is met["morning_effect"] is None
     assert short["delta"] == pytest.approx(.17)
     assert short["s"] == 6 and not short["held"]
 
@@ -215,3 +219,88 @@ def test_three_day_limit_and_hourly_soc_continuity():
     assert len(days) == 3
     assert [d["start_pct"] for d in days] == [20, 25, 30]
     assert [d["end_pct"] for d in days] == [25, 30, 35]
+
+
+@pytest.mark.parametrize("month,day,hour,minute,expected", [
+    (3, 27, 1, 45, "03:00"), (10, 25, 1, 45, "01:00"),
+    (12, 30, 23, 10, "23:12"), (12, 30, 23, 45, "24:00"),
+])
+def test_minimum_time_uses_first_physical_interval_end(month, day, hour, minute, expected):
+    now = datetime(2026, month, day, hour, minute, 37, tzinfo=TZ)
+    opt = options(rates={"2026-12-01": {"start_minute": 12}})
+    profile = {"source": "meters", "hours": [1] * 24}
+    rows = _slots(now.date(), now, forecast(now.date()), opt, profile)
+    item = _dispatch(rows, opt, RATES, 8.01, 0, False)
+    assert item["min_time"] == expected
+    assert item["min_pct"] == 20
+    assert item["home_kwh"] == pytest.approx(.01)
+
+
+def test_morning_gain_compares_same_mode_and_accounts_for_quota_wear_and_storage():
+    now = datetime(2026, 12, 30, tzinfo=TZ)
+    pv = {7: 100, 12: 25000}
+    data = {"2026-12-30": forecast(now.date(), lambda h: pv.get(h, 0))}
+    profile = {"source": "meters", "hours": [2 if h in (6, 8) else 0 for h in range(24)]}
+    inputs = {"live_soc": 100, "load_profile": profile}
+    day = calculate(now, data, options(target12=18 * 31), inputs, prior=0)["days"][0]
+    # The overall change includes a switch from battery priority to export.
+    assert (day["s"], day["baseline"], day["held"], day["sell"]) == (6, 0, False, True)
+    assert day["delta"] == pytest.approx(3.844)
+    assert day["home_kwh"] == 4 and day["morning_kwh"] == 8
+    assert day["min_time"] == "09:00"
+    # Without the sale, mode 6 exports 15.1 kWh and stores 2 kWh more.
+    # Only 2.9 of the extra 8 kWh receive quota credit.
+    assert day["morning_effect"] == pytest.approx({
+        "export": 8 * .48 + 2.9 * (.06 + .10), "imports": 0,
+        "wear": -8 * .06, "storage": -2 * (.53 - .06),
+    })
+    assert day["morning_gain"] == pytest.approx(2.884)
+    assert sum(day["morning_effect"].values()) == pytest.approx(day["morning_gain"])
+    # Losses reduce AC sale volume without changing the AC load served.
+    lossy = calculate(now, data, options(eff=90), inputs)["days"][0]
+    assert lossy["morning_kwh"] == pytest.approx(7)
+    assert lossy["home_kwh"] == pytest.approx(4)
+    assert lossy["morning_gain"] == pytest.approx(7 * (.64 - .06) - 2 * .47)
+
+
+def test_morning_gain_includes_replanned_next_day_imports_at_new_year_rates():
+    now = datetime(2026, 12, 31, tzinfo=TZ)
+    pv = {7: 100, 12: 25000}
+    data = {"2026-12-31": forecast(now.date(), lambda h: pv.get(h, 0)),
+            "2027-01-01": forecast(date(2027, 1, 1))}
+    demand = {8: 2, 18: 10, 19: 10, 20: 10}
+    profile = {"source": "meters", "hours": [demand.get(h, 0) for h in range(24)]}
+    opts = options(rates={"2027-01-01": {"day": .75}})
+    first, second = calculate(now, data, opts, {"live_soc": 100, "load_profile": profile})["days"]
+    assert first["morning_kwh"] == 10
+    assert first["end_pct"] == second["start_pct"] == 20
+    assert not second["sell"] and second["morning_gain"] is None
+    # Selling 10 kWh today leaves 2 kWh less for tomorrow's home load.
+    # Both alternatives reach the same final SOC, so only 8 kWh add wear.
+    assert first["morning_effect"] == pytest.approx({
+        "export": 10 * .64, "imports": -2 * .75, "wear": -8 * .06, "storage": 0,
+    })
+    assert first["morning_gain"] == pytest.approx(4.42)
+
+
+@pytest.mark.parametrize("month,day,hours", [(3, 27, 23), (10, 25, 25)])
+def test_selected_soc_trace_follows_physical_time_and_tariff_splits(month, day, hours):
+    now = datetime(2026, month, day, 0, 8, 30, 500000, tzinfo=TZ)
+    tomorrow = now.date() + timedelta(days=1)
+    pv = lambda h: 25000 if h == 11 else 0
+    data = {d.isoformat(): forecast(d, pv) for d in (now.date(), tomorrow)}
+    opts = options(load=12, rates={"2026-01-01": {"start": 0, "start_minute": 12,
+                                                 "week5": True, "week6": True}})
+    first, second = calculate(now, data, opts, {"live_soc": 100})["days"]
+    points = first["soc_trace"]
+    assert len(points) == hours * 4 + 2  # initial point + one tariff split
+    assert points[0] == [now.timestamp(), 100]
+    assert points[1][0] == now.replace(minute=12, second=0, microsecond=0).timestamp()
+    assert points[-1][0] == datetime.combine(tomorrow, datetime.min.time(), TZ).timestamp()
+    assert points[-1] == second["soc_trace"][0]
+    for item in (first, second):
+        assert "_morning" not in item
+        trace = item["soc_trace"]
+        assert all(a[0] < b[0] for a, b in zip(trace, trace[1:]))
+        assert min(pct for _, pct in trace) == item["min_pct"]
+        assert trace[-1][1] == item["end_pct"]

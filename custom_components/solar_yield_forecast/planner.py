@@ -12,7 +12,7 @@ from datetime import datetime, time, timedelta
 import logging
 import math
 
-from .tariff import day_windows, rates_at
+from .tariff import compare_sem, day_windows, rates_at
 
 _LOGGER = logging.getLogger(__name__)
 SHARE = {6: 1, 7: 1, 8: .5, 9: .75}
@@ -44,7 +44,7 @@ def _load(hour, options, profile):
     return noon if 11 <= hour < 15 else shape * max(0, options["load"] - 4 * noon) / 35
 
 
-def _slots(date, now, points, options, profile):
+def _slots(date, now, points, options, profile, *, require_time=False):
     """Match real UTC quarters, including both occurrences of a repeated hour."""
     tz = now.tzinfo
     midnight = datetime.combine(date, time(), tz)
@@ -61,7 +61,9 @@ def _slots(date, now, points, options, profile):
         if not isinstance(point, dict):
             return []
         power = point.get("power_w")
-        if not isinstance(power, (float, int)) or not math.isfinite(power) or power < 0:
+        if type(power) not in (float, int) or not math.isfinite(power) or power < 0:
+            return []
+        if require_time and not point.get("time"):
             return []
         if point.get("time"):
             try:
@@ -83,7 +85,7 @@ def _slots(date, now, points, options, profile):
     return slots
 
 
-def _dispatch(rows, options, rates, start, mode, morning):
+def _dispatch(rows, options, rates, start, mode, morning, *, trace_start=None, control=None):
     capacity = options["capacity"]
     floor = reserve_kwh(options)
     eff = math.sqrt(options["eff"] / 100)
@@ -91,6 +93,10 @@ def _dispatch(rows, options, rates, start, mode, morning):
     max_in, max_out = options["charge_kw"], options["limit"]
     share = SHARE.get(mode, 0)
     hold = mode in (4, 7) and rates["day"] > rates["night"] / eff**2 + options["wear"]
+    target_w = round(1000 * share * cap)
+    if control is not None:
+        # SEM uses an absolute grid target and its own night schedule switch.
+        target_w, hold = control
     schedule = {}
     dawn = next((i for i, row in enumerate(rows) if row[0] >= .1), 0)
     target = capacity
@@ -111,14 +117,18 @@ def _dispatch(rows, options, rates, start, mode, morning):
                 schedule[i] = min(remaining, space * dt)
                 remaining -= schedule[i]
     soc = start
-    imports = exports = cost = wear = sold = pv_kwh = grid_charge = 0.
+    imports = exports = cost = wear = sold = pv_kwh = grid_charge = discharged = 0.
     minimum = start
+    minimum_end = None
+    trace = None if trace_start is None else [[trace_start, 100 * start / capacity]]
     sales = []
     for i, (pv, load, dt, cheap, minute) in enumerate(rows):
         margin = min(cap, max(0., inverter - min(load, pv)))
         spare = pv - load
-        priority = share if soc >= floor else 0
-        charge = min(max(0., spare - margin * priority), max_in, (capacity - soc) / dt / eff)
+        priority = margin * share if control is None else min(margin, target_w / 1000)
+        if soc < floor:
+            priority = 0.
+        charge = min(max(0., spare - priority), max_in, (capacity - soc) / dt / eff)
         out = min(max(0., -spare), max_out, max(0., inverter - pv), max(0., soc - floor) * eff / dt)
         if cheap and (hold or mode == 5):
             out = 0.
@@ -134,21 +144,31 @@ def _dispatch(rows, options, rates, start, mode, morning):
                 sold += extra
                 sales.append(f"{minute // 60:02d}:{minute % 60:02d}")
         soc = min(capacity, max(min(soc, floor), soc + (charge * eff - out / eff) * dt))
-        minimum = min(minimum, soc)
+        if trace is not None:
+            # All ends are integral epoch seconds even for a partial first slot.
+            trace.append([round(trace[-1][0] + dt * 3600), 100 * soc / capacity])
+        if soc < minimum:
+            minimum = soc
+            # The next physical interval starts at the local end of this one,
+            # including the DST jump or repeat and a partial first interval.
+            minimum_end = rows[i + 1][4] if i + 1 < len(rows) else 1440
         flow = spare - charge + out
         imports += max(0., -flow) * dt
         cost += max(0., -flow) * dt * (rates["night"] if cheap else rates["day"])
         exports += min(margin, max(0., flow)) * dt
+        discharged += out * dt
         wear += out * dt * options["wear"]
         pv_kwh += pv * dt
+    min_time = None if minimum_end is None else f"{minimum_end // 60:02d}:{minimum_end % 60:02d}"
     return dict(s=mode, sell=bool(sales), morning_kwh=sold, morning_slots=sales,
+                home_kwh=max(0., discharged - sold), min_time=min_time, soc_trace=trace,
                 start_pct=100 * start / capacity, end_pct=100 * soc / capacity,
                 min_pct=100 * minimum / capacity, pv=pv_kwh, import_kwh=imports,
                 export_kwh=exports, grid_kwh=grid_charge, hold=hold,
-                target_w=round(1000 * share * cap), energy=soc, cost=cost, wear=wear)
+                target_w=target_w, energy=soc, cost=cost, wear=wear)
 
 
-def calculate(now, profiles, options, inputs, prior=None):
+def calculate(now, profiles, options, inputs, prior=None, sem=None):
     """Optimize sequences on up to three consecutive local dates, with a common SOC.
 
     Quotas are shared by all days of a month in the window. Only an estimate of
@@ -173,7 +193,7 @@ def calculate(now, profiles, options, inputs, prior=None):
         key = day.isoformat()
         if key < (options.get("commissioned") or "2000-01-01"):
             break
-        rows = _slots(day, now, profiles.get(key, []), options, profile)
+        rows = _slots(day, now, profiles.get(key, []), options, profile, require_time=sem is not None)
         if not rows:
             break
         rates = rates_at(options, key)
@@ -190,6 +210,16 @@ def calculate(now, profiles, options, inputs, prior=None):
     # the same starting energy is deducted on every path.
     terminal = value_per_kwh(options, dates[-1][2])
     cache = {}
+    strategies = [(mode, None) for mode in MODES]
+    if sem is not None:
+        # The first alternative is always the unmodified SEM target, even if
+        # it isn't one of the advisor's presets. No forced sale or grid charge.
+        baseline, hold = sem
+        limit = min(170, math.floor(options["cap"] * 10))
+        targets = dict.fromkeys((baseline, 0, limit // 2 * 100, limit * 3 // 4 * 100, limit * 100))
+        strategies = [((7 if hold else 6) if watts else (4 if hold else 0), (watts, hold))
+                      for watts in targets]
+        result["control"] = True
 
     def candidates(index, soc):
         key, rows, rates = dates[index]
@@ -197,18 +227,18 @@ def calculate(now, profiles, options, inputs, prior=None):
         if token not in cache:
             unique = []
             signatures = set()
-            for mode in MODES:
-                if floor >= options["capacity"] and mode != 0:
+            for mode, control in strategies:
+                if control is None and floor >= options["capacity"] and mode != 0:
                     continue
-                for sell in (False, True):
+                for sell in ((False, True) if control is None else (False,)):
                     if sell and (not known and index == 0 or soc <= floor):
                         continue
-                    item = _dispatch(rows, options, rates, soc, mode, sell)
+                    item = _dispatch(rows, options, rates, soc, mode, sell, control=control)
                     signature = tuple(item[k] for k in ("energy", "cost", "wear", "export_kwh", "morning_kwh"))
                     if sell and not item["sell"] and signature in signatures:
                         continue
                     signatures.add(signature)
-                    unique.append(dict(item, date=key))
+                    unique.append(dict(item, date=key, _morning=sell))
             cache[token] = unique
         return cache[token]
 
@@ -219,27 +249,87 @@ def calculate(now, profiles, options, inputs, prior=None):
         paths = []
         for item in candidates(index, soc):
             exp = item["export_kwh"]
-            value = exp * rates["price"] + min(exp, available) * (rates["bonus"] + rates["fine"])
-            value -= item["cost"] + item["wear"]
+            credit = exp * rates["price"] + min(exp, available) * (rates["bonus"] + rates["fine"])
+            value = credit - (item["cost"] + item["wear"])
             if index + 1 == len(dates):
                 value += (max(0., item["energy"] - floor) - max(0., initial - floor)) * terminal
                 tail = []
             else:
                 next_used = used + exp if dates[index + 1][0][:7] == month else 0.
-                future, tail = choose(index + 1, item["energy"], next_used, item["s"])
+                future, tail, future_credit = choose(index + 1, item["energy"], next_used, item["s"])
                 value += future
-            paths.append((value, item, tail))
+                credit += future_credit
+            paths.append((value, item, tail, credit))
         best = max(paths, key=lambda path: round(path[0], 6))
-        keep = next((path for path in paths if path[1]["s"] == prior_mode and not path[1]["sell"]), paths[0])
+        keep = paths[0] if sem is not None else next(
+            (path for path in paths if path[1]["s"] == prior_mode and not path[1]["sell"]), paths[0])
         advantage = max(0., best[0] - keep[0])
         length = calendar.monthrange(int(key[:4]), int(key[5:7]))[1]
         threshold = options.get("switch_threshold", 5) / length
-        value, item, tail = keep if advantage <= threshold + 1e-8 else best
+        value, item, tail, credit = keep if advantage <= threshold + 1e-8 else best
+        gain = effect = None
+        if item["sell"]:
+            # Isolate this morning's sale from a simultaneous mode change.
+            # Candidates always try morning=False first for every mode.
+            # Both paths already include their own re-optimized future days.
+            other_value, other, other_tail, other_credit = next(
+                p for p in paths if p[1]["s"] == item["s"] and not p[1]["sell"])
+            actual, alternative = [item, *tail], [other, *other_tail]
+            gain = value - other_value
+            effect = {
+                "export": credit - other_credit,
+                "imports": sum(d["cost"] for d in alternative) - sum(d["cost"] for d in actual),
+                "wear": sum(d["wear"] for d in alternative) - sum(d["wear"] for d in actual),
+                "storage": (max(0., actual[-1]["energy"] - floor)
+                            - max(0., alternative[-1]["energy"] - floor)) * terminal,
+            }
         return value, [dict(item, delta=advantage, threshold=threshold,
-                            held=item is keep[1], baseline=keep[1]["s"]), *tail]
+                            held=item is keep[1], baseline=keep[1]["s"],
+                            morning_gain=gain, morning_effect=effect), *tail], credit
 
-    _, result["days"] = choose(0, initial, 0., prior if prior in MODES else 0)
+    _, result["days"], _ = choose(0, initial, 0., prior if prior in MODES else 0)
+    # Only replay the selected days, avoiding a trace for every candidate.
+    # A morning attempt can change grid charging even with no actual sale.
+    stamp, soc = now.timestamp(), initial
+    for day, (_, rows, rates) in zip(result["days"], dates):
+        if sem is not None:
+            day["baseline_w"] = sem[0]
+        trace = _dispatch(rows, options, rates, soc, day["s"], day.pop("_morning"),
+                          trace_start=stamp, control=(day["target_w"], sem[1]) if sem else None)["soc_trace"]
+        day["soc_trace"] = trace
+        stamp, soc = trace[-1][0], day["energy"]
     return result
+
+
+def _daylight_until(now, points):
+    """Bound a 30-minute offer to consecutive daylight slots on this date."""
+    midnight = datetime.combine(now.date(), time(), now.tzinfo)
+    start = midnight.timestamp()
+    end = (midnight + timedelta(days=1)).timestamp()
+    if not isinstance(points, (tuple, list)) or len(points) != (end - start) / 900:
+        return None
+    index = int((now.timestamp() - start) // 900)
+    for i in range(index, min(index + 3, len(points))):
+        slot = start + i * 900
+        point = points[i]
+        power = point.get("power_w")
+        midpoint = datetime.fromisoformat(point["time"])
+        if (midpoint.tzinfo is None or abs(midpoint.timestamp() - slot - 450) > 1
+                or type(power) not in (int, float) or not math.isfinite(power) or power < 0):
+            return None
+        if power < 100:
+            return slot
+    return min(end, now.timestamp() + 1800)
+
+
+def _soc_drift(trace, stamp, actual):
+    """Interpolate the predicted SOC, including the partial first quarter."""
+    start, level = trace[0]
+    for end, following in trace[1:]:
+        if start <= stamp <= end:
+            return abs(actual - (level + (following - level) * (stamp - start) / (end - start)))
+        start, level = end, following
+    return math.inf
 
 
 class DailyPlanner:
@@ -252,6 +342,8 @@ class DailyPlanner:
         self._lock = asyncio.Lock()
         self._task = self._unsubscribe = None
         self._stopped = False
+        self._sem_task = self._control = self._failure = None
+        self._attempt = None
 
     def start(self):
         self._unsubscribe = self.coordinator.async_add_listener(self.check)
@@ -264,9 +356,13 @@ class DailyPlanner:
             self._unsubscribe = None
         if self._task and not self._task.done():
             self._task.cancel()
+        if self._sem_task and not self._sem_task.done():
+            self._sem_task.cancel()
+        self._control = None
 
     def check(self):
         """Schedule at most one successful plan per date. Retry after gaps."""
+        self.request_sem_plan()
         co = self.coordinator
         if (self._stopped or co.weather_error or not co.data
                 or self._task and not self._task.done()):
@@ -285,6 +381,176 @@ class DailyPlanner:
             ):
                 return
         self._task = co.hass.async_create_task(self.refresh())
+
+    def sem_manager(self):
+        """Only pair one loaded station with one loaded manager."""
+        co = self.coordinator
+        data = getattr(co.hass, "data", {})
+        sites = data.get("solar_yield_forecast")
+        managers = data.get("sungrow_grid_pid")
+        if (not self._stopped and isinstance(sites, dict) and len(sites) == 1
+                and sites.get(co.entry.entry_id) is co and isinstance(managers, dict)
+                and len(managers) == 1):
+            return next(iter(managers.values()))
+        return None
+
+    def _snapshot(self):
+        """Read only current in-memory HA state. Return a reason on any gap."""
+        from .balance import _read_percent, reserve_snapshot, settings
+
+        co = self.coordinator
+        try:
+            manager = self.sem_manager()
+            if manager is None:
+                return "binding"
+            if not getattr(manager, "model_enabled", False) or not manager.enabled or manager.forced:
+                return "disabled"
+            now = datetime.now(co.tz)
+            stamp = now.timestamp()
+            if (not co.data or co.weather_error or not getattr(co, "last_update_success", True)
+                    or co.data.get("weather_status", "fresh") != "fresh"):
+                return "weather"
+            try:
+                weather = datetime.fromisoformat(co.data.get("weather_updated_at") or co.weather_updated_at)
+                if weather.tzinfo is None or not 0 <= stamp - weather.timestamp() < 1800:
+                    return "weather"
+                points = co.data["power_profiles_by_date"].get(now.date().isoformat())
+                until = _daylight_until(now, points)
+            except (KeyError, AttributeError, TypeError, ValueError, OverflowError):
+                return "weather"
+            if until is None:
+                return "weather"
+            if until <= stamp:
+                return "night"
+            options = settings(co.config)
+            if compare_sem(co.hass, co.tz, options, now.date()) != "match":
+                return "tariff"
+            base = manager.params.get("export_target")
+            if (type(base) not in (int, float) or not 0 <= base <= min(17000, options["cap"] * 1000)
+                    or base % 100):
+                return "target"
+            soc_id = manager.setting("soc_entity")
+            reserve_id = manager.setting("reserve_soc_entity")
+            if (not soc_id or not reserve_id or soc_id == reserve_id
+                    or options.get("soc_sensor") and options["soc_sensor"] != soc_id
+                    or options.get("reserve_sensor") and options["reserve_sensor"] != reserve_id):
+                return "binding"
+            reserve = reserve_snapshot(co, options)
+            options["reserve_pct"] = reserve["reserve_pct"]
+            soc = _read_percent(co.hass, soc_id, "sensor.")
+            state = co.hass.states.get(soc_id)
+            reported = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
+            if (reserve["reserve_source"] not in ("sem", "entity") or reserve["reserve_entity"] != reserve_id
+                    or soc is None or not reported or reported.tzinfo is None
+                    or not 0 <= stamp - reported.timestamp() <= 600
+                    or soc * options["capacity"] / 100 < reserve_kwh(options) - 1e-8):
+                return "battery"
+            sem = int(base), manager.tariff_enabled
+            key = (id(manager), now.date(), soc_id, reserve_id, sem, options)
+            return dict(key=key, now=now, sem=sem, options=options, reserve=reserve,
+                        soc=soc, weather=weather.timestamp(), until=min(until, weather.timestamp() + 1800))
+        except Exception:
+            return "error"
+
+    def _status(self, snapshot):
+        if isinstance(snapshot, str):
+            return snapshot
+        if self._failure:
+            return self._failure
+        if not self._control:
+            return "pending"
+        saved, plan = self._control
+        stamp = snapshot["now"].timestamp()
+        if saved["key"] != snapshot["key"] or not saved["now"].timestamp() <= stamp < saved["until"]:
+            return "pending"
+        if _soc_drift(plan["days"][0]["soc_trace"], stamp, snapshot["soc"]) >= 5:
+            return "pending"
+        return "active"
+
+    @property
+    def control_reason(self):
+        return self._status(self._snapshot())
+
+    @property
+    def control_plan(self):
+        return self._control[1] if self.control_reason == "active" else None
+
+    def sem_plan(self, manager):
+        """Return a short-lived offer only. Never schedule work in SEM's read path."""
+        if manager is None or manager is not self.sem_manager():
+            return None
+        current = self._snapshot()
+        if self._status(current) != "active":
+            return None
+        saved, plan = self._control
+        day = plan["days"][0]
+        return dict(version=1, source=self.coordinator.entry.entry_id, date=day["date"],
+                    issued_at=saved["now"].timestamp(), expires_at=min(saved["until"], current["until"]),
+                    target_w=day["target_w"], baseline_w=day["baseline_w"],
+                    reserve_pct=plan["reserve_pct"], soc_pct=saved["soc"],
+                    gain=0. if day["held"] else day["delta"], day=day)
+
+    def request_sem_plan(self):
+        """Coalesce coordinator and SEM requests, including early SOC drift."""
+        if self._stopped:
+            return
+        current = self._snapshot()
+        running = self._sem_task and not self._sem_task.done()
+        if isinstance(current, str):
+            # OFF must also invalidate an outstanding Recorder/executor job.
+            # Otherwise a fast OFF -> ON can publish a pre-toggle answer.
+            if running:
+                self._sem_task.cancel()
+                self._sem_task = None
+            self._control = self._failure = self._attempt = None
+            return
+        if running:
+            return
+        stamp = current["now"].timestamp()
+        if self._status(current) == "active":
+            saved, plan = self._control
+            if (saved["weather"] == current["weather"]
+                    and _soc_drift(plan["days"][0]["soc_trace"], stamp, current["soc"]) < 2):
+                return
+        else:
+            self._control = None
+        token = current["key"], current["weather"]
+        if self._attempt and self._attempt[0] == token and 0 <= stamp - self._attempt[1] < 60:
+            return
+        self._attempt = token, stamp
+        self._failure = None
+        self._sem_task = self.coordinator.hass.async_create_task(self._refresh_sem(current))
+
+    async def _refresh_sem(self, snapshot):
+        from .balance import optimizer_inputs
+
+        co = self.coordinator
+        now, options = snapshot["now"], snapshot["options"]
+        try:
+            profiles = {}
+            for i in range(3):
+                date = now.date() + timedelta(days=i)
+                if compare_sem(co.hass, co.tz, options, date) != "match":
+                    break
+                profiles[date.isoformat()] = co.data["power_profiles_by_date"].get(date.isoformat())
+            inputs = await optimizer_inputs(co, now)
+            inputs.update(snapshot["reserve"], live_soc=snapshot["soc"])
+            plan = await co.hass.async_add_executor_job(
+                calculate, now, profiles, options, inputs, None, snapshot["sem"])
+            current = self._snapshot()
+            if (isinstance(current, str) or current["key"] != snapshot["key"]
+                    or current["weather"] != snapshot["weather"]):
+                self._control = None
+                return
+            if not plan["days"]:
+                self._failure = "weather"
+                return
+            plan.update(snapshot["reserve"])
+            self._control = snapshot, plan
+        except Exception:
+            self._control = None
+            self._failure = "error"
+            _LOGGER.exception("SEM export plan unavailable")
 
     async def refresh(self, report=None):
         from .balance import optimizer_inputs, settings

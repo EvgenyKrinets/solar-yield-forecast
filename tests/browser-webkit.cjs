@@ -199,6 +199,8 @@ async function balance({ page, panel }, lang) {
   await fits(page.locator('html'));
 
   const table = frame.locator('table[data-responsive]:has(tbody tr:nth-child(12))').first();
+  assert.equal(await table.isVisible(),false);
+  await frame.locator('#yearTotals > summary').tap();
   await table.waitFor();
   assert.equal(await table.locator('tbody tr').count(), 12);
   assert.equal(await table.locator('th').first().innerText(), labels.month);
@@ -244,6 +246,8 @@ async function balance({ page, panel }, lang) {
       await unavailable.waitFor();
       assert.equal(await unavailable.locator('tbody tr').count(), 0);
       assert.match(await unavailable.innerText(), { ru: /Нет прогноза/, en: /No forecast/, he: /אין תחזית/ }[lang]);
+      assert.equal(await frame.locator('#semPlan').isVisible(),false);
+      await frame.locator('#monthlyScenarios > summary').tap();
       assert.match(await frame.locator('#reserveFloor').innerText(), /20%.*8\s+(кВт·ч|kWh|קוט״ש)/s);
       assert.match(await frame.locator('#loadSource').innerText(),
         { ru: /Расчёт по нагрузке дома/, en: /Estimated household demand/, he: /אומדן צריכת הבית/ }[lang]);
@@ -398,6 +402,24 @@ test('daily plan · two-day SOC continuity, responsive labels and scrolling in R
     const frame = panel.frameLocator('iframe');
     const daily = frame.locator('#dailyPlan');
     const rows = daily.locator('tbody tr');
+    const buttons = daily.locator('[data-plan-day]');
+    await buttons.first().waitFor();
+    assert.equal(await daily.locator('table').isVisible(), false);
+    assert.equal(await frame.locator('#semPlan').isVisible(), false);
+    assert.equal(await buttons.count(), 2);
+    await target(buttons.last());
+    assert.match(await daily.locator('.charge-values').innerText(), /52%.*44%.*61%/s);
+    await buttons.last().tap();
+    assert.equal(await buttons.last().getAttribute('aria-pressed'), 'true');
+    assert.match(await daily.locator('.charge-values').innerText(), /61%.*26%.*39%/s);
+    await daily.locator('.daily-reason summary').tap();
+    assert.match(await daily.locator('.daily-reason').innerText(), /₪0\.1.*₪0\.16/s);
+    await buttons.first().tap();
+    assert.equal(await daily.locator('.daily-reason').evaluate(el=>el.open),true);
+    await daily.locator('.daily-reason summary').tap();
+    const summary = daily.locator('.plan-numbers summary');
+    await target(summary);
+    await summary.tap();
     await rows.first().waitFor();
     assert.equal(await rows.count(), 2);
     await checkLanguage(frame.locator('html'), 'he');
@@ -421,10 +443,7 @@ test('daily plan · two-day SOC continuity, responsive labels and scrolling in R
       const r = el.getBoundingClientRect();
       return r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1;
     }), 'the final value is reachable on a narrow iPhone');
-    const summary = daily.locator('details summary');
-    await target(summary);
-    await summary.tap();
-    const details = await daily.locator('details').innerText();
+    const details = await daily.locator('.plan-numbers').innerText();
     assert.match(details, /2026-10-24.*44%.*שינוי מצב.*₪0\.7 \/ ₪0\.16/s);
     assert.match(details, /2026-10-25.*26%.*שמירת מצב.*₪0\.1 \/ ₪0\.16/s);
     await fits(frame.locator('html'));
@@ -480,3 +499,102 @@ test('landscape · overflow menu and theme on direct report entry', () =>
     await checkLanguage(card.locator('ha-card'), 'he');
     await fits(page.locator('html'));
   }));
+
+test('battery preview · sale gain is separate from mode gain and home demand', () =>
+  mount(browser, 'ru', false, async ({ panel }) => {
+    await panel.evaluate(host => {
+      const call = host.hass.callApi;
+      host.hass = { ...host.hass, callApi: async (...args) => {
+        const report = await call(...args);
+        if (!report.daily_plan) return report;
+        const plan = report.daily_plan;
+        plan.at = plan.date + 'T04:20:00+03:00';
+        Object.assign(plan.days[0], {
+          sell:true, morning_slots:['06:15','06:30'], morning_kwh:3.9, home_kwh:14.2,
+          morning_gain:1.42, morning_effect:{export:1.87,imports:-.24,wear:-.21,storage:0},
+          delta:6.65, min_time:'07:30', soc_trace:[[10,52],[15,44],[30,75],[50,61]]
+        });
+        return report;
+      }};
+    });
+    await visit(panel, 0);
+    const f=panel.frameLocator('iframe');
+    const jump=f.locator('.today-link');
+    await target(jump);
+    assert.match(await jump.innerText(),/3,9.*61%/s);
+    await jump.tap();
+    const answer=f.locator('#dailyAnswer');
+    await answer.waitFor();
+    assert.match(await answer.locator('.value-line').innerText(),/1,42/);
+    assert.doesNotMatch(await answer.locator('.value-line').innerText(),/6,65/);
+    assert.match(await answer.innerText(),/06:15.*SEM.*07:30/s);
+    assert.equal(await answer.locator('.charge-plot').count(),1);
+    await answer.locator('summary').tap();
+    assert.match(await answer.innerText(),/14,2.*3,9.*1,87.*0,24.*0,21.*1,42.*6,65/s);
+    await f.locator('[data-plan-day="1"]').tap();
+    assert.equal(await answer.locator('.charge-plot').count(),0);
+    assert.doesNotMatch(await answer.innerText(),/1,42|06:15/);
+    await fits(f.locator('html'));
+  }, {dailyPlan:true}));
+
+test('SEM opt-in · admin, explicit user action, real entity ID, live plan and pause', () =>
+  mount(browser, 'ru', false, async ({page,panel}) => {
+    await page.setViewportSize({width:320,height:568});
+    await panel.evaluate(host=>{
+      window.modelCalls=[];
+      const key='switch.custom_sem';
+      const call=host.hass.callApi;
+      window.setSem=(state,status,reason)=>{
+        const entity={state,attributes:{sem_model_control:true,model_status:status,reason,target_w:7500,expires_at:Date.now()/1000+900}};
+        host.hass={...host.hass,states:{...host.hass.states,[key]:entity}};
+      };
+      host.hass={...host.hass,callService:async (...args)=>{
+        window.modelCalls.push(args);
+        if(args[1]==='turn_on')window.setSem('on','active','active');
+        else window.setSem('off','off','off');
+      },callApi:async(...args)=>{
+        const r=await call(...args);
+        if(!r.daily_plan)return r;
+        const state=host.hass.states[key],enabled=state.state==='on',plan=structuredClone(r.daily_plan);
+        plan.control=enabled;
+        for(const x of plan.days)x.baseline_w=15100;
+        return {...r,model_entity_id:key,model_enabled:enabled,daily_plan:enabled&&state.attributes.model_status!=='active'?null:plan};
+      }};
+      window.setSem('off','off','off');
+    });
+    await visit(panel,7);
+    const sw=panel.locator('#modelSwitch'),frame=panel.frameLocator('iframe'),daily=frame.locator('#dailyPlan');
+    await sw.waitFor();
+    await target(sw);
+    await fits(panel.locator('#modelControl'));
+    await panel.evaluate(host=>{
+      const states={...host.hass.states};
+      states['switch.custom_sem']={state:'off',attributes:{model_status:'off'}};
+      host.hass={...host.hass,states};
+    });
+    assert.equal(await sw.isDisabled(),true);
+    await page.evaluate(()=>window.setSem('off','off','off'));
+    assert.equal(await sw.innerText(),'OFF');
+    page.once('dialog',d=>d.dismiss());
+    await sw.tap();
+    assert.deepEqual(await page.evaluate(()=>window.modelCalls),[]);
+    page.once('dialog',d=>d.accept());
+    await sw.tap();
+    await daily.getByText(/Прогноз для SEM/).waitFor();
+    await daily.locator('.daily-reason summary').tap();
+    assert.match(await daily.innerText(),/7,5.*15,1/s);
+    assert.equal(await sw.innerText(),'ON');
+    assert.match(await panel.locator('#modelStatus').innerText(),/7,5/);
+    await fits(frame.locator('html'));
+    await page.evaluate(()=>window.setSem('on','paused','night'));
+    await daily.getByText(/Активного плана нет/).waitFor();
+    assert.match(await panel.locator('#modelStatus').innerText(),/Пауза.*солнца/);
+    await sw.tap();
+    await daily.getByText(/Только прогноз/).waitFor();
+    assert.equal(await sw.innerText(),'OFF');
+    assert.deepEqual(await page.evaluate(()=>window.modelCalls),[
+      ['switch','turn_on',{entity_id:'switch.custom_sem'}],['switch','turn_off',{entity_id:'switch.custom_sem'}]]);
+    await panel.evaluate(host=>{host.hass={...host.hass,user:{id:'test',is_admin:false}}});
+    assert.equal(await sw.isVisible(),false);
+    assert.equal(await panel.locator('iframe').count(),0);
+  },{dailyPlan:true}));
