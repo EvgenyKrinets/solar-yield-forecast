@@ -40,6 +40,8 @@ async def test_home_city_manual_selector_and_options_start(hass, enable_custom_i
     entry=MockConfigEntry(domain='solar_yield_forecast',data={},title='Roof')
     entry.add_to_hass(hass)
     result=await hass.config_entries.options.async_init(entry.entry_id)
+    # Let HA finish starting HTTP and register its delayed save before teardown.
+    await hass.async_block_till_done()
     assert result["type"] == FlowResultType.MENU
     assert "site" in result["menu_options"]
     result = await hass.config_entries.options.async_configure(
