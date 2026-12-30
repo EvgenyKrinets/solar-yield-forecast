@@ -230,7 +230,7 @@ def test_tariff_submenu_only_offers_pending_decisions(watcher):
         assert "israel_tariffs" not in (await flow.async_step_init())["menu_options"]
         entry.options = {**original, "country": "IL"}
         main = await flow.async_step_init()
-        assert main["menu_options"] == ["site", "meters", "rates", "targets", "economics", "israel_tariffs"]
+        assert main["menu_options"] == ["site", "meters", "rates", "targets", "economics", "optimizer", "israel_tariffs"]
         assert await flow.async_step_israel_tariffs() == settings_only
         assert await flow.async_step_tariff_review() == settings_only
         fetch.assert_not_awaited()

@@ -56,6 +56,21 @@ The WebKit suite loads the bundled card and balance page with mock Home Assistan
 - Check the 14 ranked scenarios, ties at the displayed precision, monthly reset and refresh, battery wear and the export priority in watts. Verify the model selection sends no commands to the inverter.
 - Keep the morning sales table distinct from the strategy ranking. Reconcile the modeled intervals with the monthly energy total.
 
+### 1.20.0 · Optimizer / Оптимизатор / מיטוב
+
+Use synthetic readings and a fixed site clock. Review the [daily plan](README.md#план-на-ближайшие-дни) and [month boundaries](README.md#как-заряд-переходит-между-месяцами).
+
+| English | Русский | עברית |
+|---|---|---|
+| Test explicit reserve selection, a single SEM, unique auto-detection and finally manual fallback (20%). | Проверьте по порядку явную привязку резерва, единственный SEM, поиск по имени и ручное значение (20%). | בדקו לפי הסדר בחירה מפורשת של רזרבה, התקנת SEM יחידה, זיהוי ייחודי לפי שם ולבסוף ערך ידני (20%). |
+| For an ambiguous or unavailable reserve, require a 100% model floor, no discharge, no daily or SEM recommendation. | При неоднозначном или недоступном резерве проверьте минимум модели 100%, отсутствие разряда, суточного плана и рекомендаций SEM. | אם מקור הרזרבה אינו חד משמעי או אינו זמין, ודאו סף של 100% במודל ללא פריקה, תוכנית יומית או המלצות SEM. |
+| Check the ₪5 default, limits and clearing either entity. Compare missing, zero and below-reserve SOC. | Проверьте порог 5 ₪, допустимые границы и очистку каждого поля источника. Различайте отсутствие показаний, 0% и заряд ниже резерва. | בדקו את סף ברירת המחדל 5 ₪, את הגבולות ואת ניקוי שני השדות בנפרד. השוו קריאה חסרה, אפס וטעינה מתחת לרזרבה. |
+| Test the stricter usable capacity floor. Below it, surplus PV charges first and no discharge is allowed. | Проверьте более строгий минимум полезной ёмкости. Ниже него требуется приоритет заряда от солнца без разряда. | בדקו סף מחמיר לפי הקיבולת השימושית. מתחת לסף יש לתת עדיפות לטעינה מהשמש ללא פריקה. |
+| Check complete meter hours, gaps, the 28-day history and configured load. Exclude future readings from historical profiles. | Проверьте полные часы, пропуски, 28 дней истории и заданную нагрузку. Исключите из профиля данные будущих дат. | בדקו שעות מלאות, פערים, היסטוריה של 28 ימים וצריכה מוגדרת. הוציאו נתונים עתידיים מהפרופיל ההיסטורי. |
+| Exercise background and report refreshes, a partial first interval, forecast gaps, clock changes, dated rates and prorated export targets. | Проверьте фоновое обновление и запрос отчёта, неполный первый интервал, пропуски прогноза, перевод часов, тарифы по датам и долю норматива. | בדקו עדכון ברקע ובקשת דוח, מקטע ראשון חלקי, חוסרים בתחזית, מעבר שעון, תעריפים לפי תאריך וחלק יחסי מיעד היצוא. |
+| Verify common starting SOC, December carryover, reset, changes to later months and the sign of the energy adjustment. Keep bills unchanged. | Проверьте общий начальный заряд, перенос из декабря, сброс, пересчёт следующих месяцев и знак поправки на запас. Счёт должен остаться прежним. | בדקו טעינה התחלתית זהה, מעבר מדצמבר, איפוס, חישוב החודשים הבאים וסימן התיקון לערך האנרגיה. החשבון צריך להישאר ללא שינוי. |
+| Test gains below, at and above both thresholds. Keep the ranking available and check that no SEM or inverter commands are sent. | Проверьте выигрыш ниже, на уровне и выше обоих порогов. Рейтинг остаётся доступным, команды SEM и инвертору не отправляются. | בדקו תוספת תועלת מתחת לשני הספים, בדיוק בגבול ומעליו. ודאו שהדירוג זמין ושאין פקודות לממיר או ל־SEM. |
+
 ### Tariff reference
 
 For tariff changes, use a trusted local checkout of Sungrow Energy Manager 4.2.1.

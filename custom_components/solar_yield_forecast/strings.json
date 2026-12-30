@@ -241,6 +241,7 @@
           "rates": "Prices and discount schedule",
           "targets": "Monthly export targets",
           "economics": "Investment and battery",
+          "optimizer": "Optimizer",
           "israel_tariffs": "Israeli tariffs"
         }
       },
@@ -380,6 +381,22 @@
           "temp_loss": "Enter the magnitude of the Pmax temperature coefficient from the panel datasheet. Enter 0.26 for −0.26%/°C. Zero assumes 0.26 for 670 W modules and 0.35 otherwise. Wattage alone does not determine this value."
         }
       },
+      "optimizer": {
+        "title": "Optimizer",
+        "description": "These settings affect the model and its recommendations only. Solar Yield Forecast does not change the inverter or Sungrow Energy Manager.",
+        "data": {
+          "reserve_sensor": "Sungrow backup reserve",
+          "soc_sensor": "Current battery charge (SOC)",
+          "reserve_pct": "Reserve without Sungrow, %",
+          "switch_threshold": "Minimum monthly gain to switch strategies"
+        },
+        "data_description": {
+          "reserve_sensor": "Optional. Select the reserve setting in percent to override Sungrow Energy Manager (SEM). Clear the field to look it up in SEM or by the name Battery Reserved SoC for Backup. If the source is unavailable or ambiguous the model blocks discharge.",
+          "soc_sensor": "Optional. Select a sensor reporting current battery charge in percent for the daily plan. Leave blank to use the SOC sensor from a single SEM installation. Without a reading the plan starts at the reserve.",
+          "reserve_pct": "Used only if there is no explicit source, SEM or recognized Sungrow setting. A stricter usable capacity limit takes precedence.",
+          "switch_threshold": "Minimum extra benefit in ₪ per month required to change strategy. For a daily plan, the model divides this amount by the number of days in that month. Enter 0 for no minimum gain."
+        }
+      },
       "israel_tariffs": {
         "title": "Israeli tariffs",
         "menu_options": {
@@ -430,7 +447,10 @@
       "invalid_load": "Four hours of peak load cannot exceed daily consumption.",
       "invalid_tariff_time": "Select a valid local time with zero seconds and check the date.",
       "sem_unavailable": "Check that exactly one Sungrow manager is loaded with the same time zone and whole-minute times.",
-      "tariff_mode_conflict": "Clear Save prices only to save or copy a schedule."
+      "tariff_mode_conflict": "Clear Save prices only to save or copy a schedule.",
+      "invalid_optimizer_limits": "Enter a reserve from 0 to 100% and a monthly threshold from ₪0 to ₪10,000.",
+      "invalid_soc_sensor": "Choose a battery charge sensor with a % unit, or leave this field blank.",
+      "invalid_reserve_sensor": "Select a number, sensor or input_number reserve entity with a % unit, or clear the field."
     },
     "abort": {
       "watch_unavailable": "Enable monitoring on a loaded installation first.",

@@ -941,7 +941,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-19-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-20-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -1152,7 +1152,8 @@ dialog:dir(rtl){--slide:100%}
     };
     this._observer=new ResizeObserver(()=>this._layout());
     $('.settings').onclick=()=>this._openSettings();
-    $('#year').onchange=$('#refresh').onclick=()=>this._loadBalance($('#year').value||'current');
+    $('#year').onchange=()=>this._switchReportYear();
+    $('#refresh').onclick=()=>this._loadBalance($('#year').value||'current');
     $('#theme').onclick=()=>{this._night=!this._isDark();this._sync()};
     $('#uiLanguage').onchange=e=>this._card._chooseLanguage(e.target.value);
     this.addEventListener('solar-language-changed',()=>this._sync());
@@ -1160,9 +1161,48 @@ dialog:dir(rtl){--slide:100%}
   connectedCallback(){
     this._observer.observe(this);
     this._observer.observe(this.$('nav'));
+    this._rollover=setInterval(()=>this._checkPlanDate(),60000);
+    this._checkPlanDate();
     this._layout();
   }
-  disconnectedCallback(){this._observer.disconnect()}
+  disconnectedCallback(){this._observer.disconnect();clearInterval(this._rollover)}
+  _siteDay(){
+    try{
+      const date=new Intl.DateTimeFormat('sv-SE',{timeZone:this._config().time_zone||this._hass?.config?.time_zone});
+      return date.format(new Date());
+    }catch{return null}
+  }
+  _checkPlanDate(){
+    if(this._page!==7||document.hidden||!this._canReport()||!this._balance?.querySelector('iframe'))return;
+    if(this._backupId){
+      const value=this._hass.states?.[this._backupId]?.state;
+      if(value!==this._backupState){
+        this._backupState=value;
+        this._loadBalance(this.$('#year').value||'current');
+        return;
+      }
+    }
+    if(!this._reportDay)return;
+    const now=this._siteDay();
+    if(now&&now!==this._reportDay&&Number(this.$('#year').value)===Number(this._reportDay.slice(0,4))){
+      this._reportDay=null;
+      this._loadBalance('current');
+    }
+  }
+  async _switchReportYear(){
+    const year=this.$('#year').value,port=this._viewPort;
+    if(!port||Number(year)!==this._reportYear+1)return this._loadBalance(year);
+    // The old report can include a temporary December selection. Transfer
+    // only its closing energy and discard all month overrides in the new year.
+    const {port1,port2}=new MessageChannel();
+    const energy=await new Promise(resolve=>{
+      const timer=setTimeout(()=>resolve(null),3000);
+      port1.onmessage=({data})=>{clearTimeout(timer);resolve(data)};
+      port.postMessage({closingYear:this._reportYear},[port2]);
+    });
+    port1.close();
+    if(port===this._viewPort&&year===this.$('#year').value&&this._canReport())this._loadBalance(year,energy);
+  }
   _layout(){
     const $=this.$,mobile=this.clientWidth<=900,drawer=$('#drawer');
     if(this._mobile!==mobile){
@@ -1239,7 +1279,7 @@ dialog:dir(rtl){--slide:100%}
     const settings=$('.settings');
     settings.hidden=!this._hass.user?.is_admin;
     this._label(settings,$('.settings span').textContent=this._t('Настройки|Settings|הגדרות'));
-    $('.rail-bottom small').textContent='Solar Yield · v1.19.0';
+    $('.rail-bottom small').textContent='Solar Yield · v1.20.0';
     $('#uiLanguage option').textContent=this._t('Авто|Auto|אוטומטי');
     $('#uiLanguage').value=this._card._languageChoice();
     $('.lang span').textContent=shell.lang.toUpperCase();
@@ -1265,7 +1305,7 @@ dialog:dir(rtl){--slide:100%}
   set hass(value){this._hass=value;this._sync();}
   get hass(){return this._hass;}
   _config(){return this._panel?.config||{};}
-  async _loadBalance(year='current'){
+  async _loadBalance(year='current',prior=null){
     if(!this._canReport()||this._page<0)return;
     const $=this.$;
     const entry=this._config().entry_id,user=this._hass.user.id;
@@ -1286,13 +1326,20 @@ dialog:dir(rtl){--slide:100%}
     const active=()=>this._canReport()&&this._balance===pane&&this._hass.user.id===user&&this._config().entry_id===entry;
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.19.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.20.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');
       const html=await res.text();
       if(!active()||!pane.contains(status))return;
       choose.replaceChildren();
+      if(Number.isFinite(prior)&&prior>=0&&prior<=data.options.capacity&&data.year===this._reportYear+1){
+        data.prior_soc_kwh=prior;
+      }
+      this._backupId=data.reserve_entity||null;
+      this._backupState=this._hass.states?.[this._backupId]?.state;
+      this._reportYear=data.year;
+      this._reportDay=data.today===this._siteDay()?data.today:null;
       const now=Number(data.today.slice(0,4));
       for(let i=now+1;i>=Math.max(2000,Math.min(now-10,Number(data.options.commissioned?.slice(0,4)||now)));i--)
         choose.add(new Option(String(i),String(i),false,i===data.year));
@@ -1350,6 +1397,9 @@ dialog:dir(rtl){--slide:100%}
     if(!this._canReport()||this._identity!==identity){
       this._balance?.remove();
       this._balance=null;
+      this._reportDay=null;
+      this._backupId=null;
+      this._reportYear=null;
       this._page=-1;
       this._viewPort?.close();
       this._viewPort=null;
@@ -1357,6 +1407,7 @@ dialog:dir(rtl){--slide:100%}
       $('#year').replaceChildren();
       this._identity=identity;
     }
+    if(this._backupId)this._checkPlanDate();
     const config=solarPanelCardConfig(this._config());
     const signature=JSON.stringify(config);
     if(!this._card){

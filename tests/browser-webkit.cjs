@@ -237,6 +237,16 @@ async function balance({ page, panel }, lang) {
     const expected = await visit(panel, index);
     if (index === 9) assert.equal(expected, labels.bill);
     if (index === 7) {
+      // The legacy report has neither a daily_plan nor a reserve setting.
+      // Switch back from the September drill-down to the report's active month.
+      await frame.locator('header select').first().selectOption('9');
+      const unavailable = frame.locator('#dailyPlan');
+      await unavailable.waitFor();
+      assert.equal(await unavailable.locator('tbody tr').count(), 0);
+      assert.match(await unavailable.innerText(), { ru: /Нет прогноза/, en: /No forecast/, he: /אין תחזית/ }[lang]);
+      assert.match(await frame.locator('#reserveFloor').innerText(), /20%.*8\s+(кВт·ч|kWh|קוט״ש)/s);
+      assert.match(await frame.locator('#loadSource').innerText(),
+        { ru: /Расчёт по нагрузке дома/, en: /Estimated household demand/, he: /אומדן צריכת הבית/ }[lang]);
       const plan = frame.locator('#semPlan');
       const choose = frame.locator('#selectPlan');
       await plan.waitFor();
@@ -380,6 +390,68 @@ test('tariff estimates, SEM schedule and saved comparison on iPhone', () =>
     assert.match(result, /оценочной/);
   }));
 
+
+test('daily plan · two-day SOC continuity, responsive labels and scrolling in RTL', () =>
+  mount(browser, 'he', false, async ({ page, panel }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await visit(panel, 7);
+    const frame = panel.frameLocator('iframe');
+    const daily = frame.locator('#dailyPlan');
+    const rows = daily.locator('tbody tr');
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 2);
+    await checkLanguage(frame.locator('html'), 'he');
+    await fits(panel);
+    await fits(daily);
+    const [first, second] = await rows.allInnerTexts();
+    assert.match(first, /52\s*%.*61\s*%/s);
+    assert.match(first, /68\.5/);
+    assert.match(second, /61\s*%.*39\s*%/s);
+    assert.match(second, /26\.5/);
+    assert.doesNotMatch(await daily.innerText(), /NaN|undefined|Infinity|[А-Яа-яЁё]/);
+    assert.ok(await daily.locator('table').evaluate(el => {
+      const labels = [...el.tHead.rows[0].cells].map(cell => cell.textContent.trim());
+      return [...el.tBodies[0].rows].every(row => row.cells.length === labels.length &&
+        [...row.cells].every((cell, i) => cell.dataset.label === labels[i] &&
+          getComputedStyle(cell, '::before').content !== 'none' && cell.scrollWidth <= cell.clientWidth + 1));
+    }), 'every daily value fits with a matching RTL label');
+    const last = rows.last().locator('td').last();
+    await last.scrollIntoViewIfNeeded();
+    assert.ok(await last.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1;
+    }), 'the final value is reachable on a narrow iPhone');
+    const summary = daily.locator('details summary');
+    await target(summary);
+    await summary.tap();
+    const details = await daily.locator('details').innerText();
+    assert.match(details, /2026-10-24.*44%.*שינוי מצב.*₪0\.7 \/ ₪0\.16/s);
+    assert.match(details, /2026-10-25.*26%.*שמירת מצב.*₪0\.1 \/ ₪0\.16/s);
+    await fits(frame.locator('html'));
+  }, { dailyPlan: true }));
+
+test('unavailable Sungrow reserve suppresses even a cached daily plan', () =>
+  mount(browser, 'en', false, async ({ panel }) => {
+    await panel.evaluate(host => {
+      const call = host.hass.callApi;
+      host.hass = { ...host.hass, callApi: async (...args) => {
+        const report = await call(...args);
+        if (!report.rates) return report;
+        report.reserve_source = 'unavailable';
+        report.reserve_entity = 'number.sungrow_backup';
+        report.options.reserve_pct = 100;
+        return report;
+      }};
+    });
+    await visit(panel, 7);
+    const frame = panel.frameLocator('iframe');
+    const missing = frame.locator('#reserveMissing');
+    await missing.waitFor();
+    assert.match(await missing.innerText(), /reserve/i);
+    assert.equal(await frame.locator('#semPlan, #selectPlan, #dailyPlan').count(), 0);
+    assert.doesNotMatch(await frame.locator('main').innerText(), /NaN|undefined|Infinity|[А-Яа-яЁё]/);
+    await fits(frame.locator('html'));
+  }, { dailyPlan: true }));
 
 test('landscape · overflow menu and theme on direct report entry', () =>
   mount(browser, 'he', true, async ({ page, panel, card }) => {

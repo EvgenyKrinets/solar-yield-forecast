@@ -357,7 +357,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         current = {**self.config_entry.data, **self.config_entry.options}
         self._current = current
         self._balance = settings(current)
-        sections = ["site", "meters", "rates", "targets", "economics"]
+        sections = ["site", "meters", "rates", "targets", "economics", "optimizer"]
         if current.get("country") == "IL" or current.get("time_zone") == "Asia/Jerusalem" or "tariff_watch" in self._balance:
             sections.append("israel_tariffs")
         return self.async_show_menu(step_id="init", menu_options=sections)
@@ -524,6 +524,53 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
                 0.01 if k in ("capacity","inverter","eff") else 0,
                 1 if k=="temp_loss" else 100 if k in ("eff","fade") else 100000000,"any")
         return self.async_show_form(step_id="economics",data_schema=vol.Schema(fields),errors=errors)
+
+    async def async_step_optimizer(self, user_input=None):
+        """Save model constraints independently from the inverter and tariff settings."""
+        errors = {}
+        values = self._balance if user_input is None else user_input
+        domains = {
+            "reserve_sensor": ["number", "sensor", "input_number"],
+            "soc_sensor": ["sensor"],
+        }
+        entities = {key: values.get(key) or None for key in domains}
+        if user_input is not None:
+            reserve = user_input["reserve_pct"]
+            threshold = user_input["switch_threshold"]
+            # HA number selectors validate normal range errors. Also reject NaN.
+            if not 0 <= reserve <= 100 or not 0 <= threshold <= 10000:
+                errors["base"] = "invalid_optimizer_limits"
+            for key, entity_id in entities.items():
+                if not entity_id:
+                    continue
+                state = self.hass.states.get(entity_id)
+                unit = state.attributes.get("unit_of_measurement") if state else None
+                # An existing source can be temporarily unavailable during startup.
+                if entity_id.partition(".")[0] not in domains[key] or (
+                    unit != "%" and not (entity_id == self._balance.get(key) and unit is None)
+                ):
+                    errors[key] = f"invalid_{key}"
+            if not errors:
+                # Keep explicit overrides separate from automatically discovered SEM sources.
+                return await self._save_balance({
+                    "reserve_pct": reserve,
+                    "switch_threshold": threshold,
+                    **entities,
+                })
+        fields = {}
+        for key, allowed in domains.items():
+            # A suggested entity can be cleared. A default would be reinserted by HA.
+            entity_id = entities[key]
+            field = (vol.Optional(key, description={"suggested_value": entity_id})
+                     if entity_id else vol.Optional(key))
+            fields[field] = selector.EntitySelector(selector.EntitySelectorConfig(domain=allowed))
+        fields[vol.Required("reserve_pct", default=values.get("reserve_pct", 20))] = _number(
+            0, 100, "any", "%"
+        )
+        fields[vol.Required("switch_threshold", default=values.get("switch_threshold", 5))] = _number(
+            0, 10000, "any", "₪"
+        )
+        return self.async_show_form(step_id="optimizer", data_schema=vol.Schema(fields), errors=errors)
 
     async def async_step_site(self, user_input=None):
         current = self._current

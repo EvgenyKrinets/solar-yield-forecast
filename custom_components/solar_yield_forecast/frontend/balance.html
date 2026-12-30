@@ -113,7 +113,7 @@ const $ = s => document.querySelector(s),
   sum = (a, f = x => x) => a.reduce((s, v) => s + f(v), 0),
   cl = x => Math.max(0, x),
   rad = Math.PI / 180;
-const data = /*BALANCE_DATA*/null;
+let data = /*BALANCE_DATA*/null;
 if (!data) throw Error('Open through Home Assistant');
 const launch = data.options.commissioned || '2000-01-01';
 let L = data.lang,
@@ -482,8 +482,8 @@ function household(h) {
   return h>=11 && h<15 ? c.noon_load : shape*cl(c.load-4*c.noon_load)/35;
 }
 
-function dispatch(pv, load, soc, dt, s, discount, r, common=0, capacity=c.usable, skipGridCharge=false) {
-  const w=Math.sqrt(c.eff/100), usable=s===1?0:capacity;
+function dispatch(pv, load, soc, dt, s, discount, r, common=0, capacity=usableFor(), skipGridCharge=false) {
+  const w=Math.sqrt(c.eff/100), usable=s===1?0:Math.min(capacity,usableFor());
   const cap=cl(Math.min(c.inverter-Math.min(load,pv)-common, (s===3?c.inverter:c.cap)-common));
   const spare=pv-load, excess=cl(spare-cap);
   // Reserve export headroom before charging. Intermediate policies allow
@@ -533,13 +533,80 @@ function measuredHours(m) {
   return hours;
 }
 
-// SOC is DC energy above the accessible floor. Keep at least 10% of nominal
-// capacity and respect any stricter usable-energy setting.
+// All operational modes share the same backup reserve.
 const morning={enabled:false};
-const usableFor=enabled=>enabled?Math.min(c.usable,.9*c.capacity):c.usable;
+// SOC inside the simulator is DC kWh *above* the effective backup floor.
+// A smaller usable battery is already a reserve, never subtract it twice.
+const reservePercent=()=>data.reserve_source==='unavailable'?100:data.reserve_pct??c.reserve_pct??20;
+const usableFor=()=>Math.max(0,Math.min(c.usable,c.capacity*(1-reservePercent()/100)));
+const backupKwh=()=>c.capacity-usableFor();
+const socFraction=stored=>c.capacity>0?(backupKwh()+stored)/c.capacity:0;
+const inventoryRate=r=>Math.sqrt(c.eff/100)*cl(Math.min(r.day,r.night)-c.wear);
+const threshold=()=>Math.max(0,c.switch_threshold??5);
+const carryCache=new Map();
+function invalidateFrom(m){
+  for(let i=m;i<12;i++){
+    monthlyCache.delete(i);
+    rankedMonths.delete(i);
+    for(const chain of carryCache.values())chain.delete(i+1);
+  }
+}
+function loadSource(m){
+  return data.load_profiles?.[m]??(iso(m,days(m)-1)>=data.today||data.bridge?data.load_profile:null);
+}
+function meterHours(key){
+  const loads=new Map();
+  if(key>data.today||key<launch)return loads;
+  for(const [h,exp,imp,charge,out,pv] of data.grid?.[key]?.flows??[]){
+    const entries=loads.get(h)??[];
+    const value=pv+imp+out-exp-charge;
+    entries.push([exp,imp,charge,out,pv].every(v=>Number.isFinite(v)&&v>=0)&&value>=-.00001?cl(value):null);
+    loads.set(h,entries);
+  }
+  return loads;
+}
+function modelLoad(profile,measured,h,fold=0){
+  const kw=measured.get(h)?.[fold];
+  if(Number.isFinite(kw))return [kw,'meter'];
+  const typical=profile?.source==='meters'?profile.hours?.[h]:null;
+  return Number.isFinite(typical)&&typical>=0?[typical,'history']:[household(h),'fallback'];
+}
+function decemberOpening(){
+  if(iso(0,0)<=launch)return 0;
+  if(Number.isFinite(data.prior_soc_kwh)){
+    return Math.min(usableFor(),cl(data.prior_soc_kwh-backupKwh()));
+  }
+  const prev=data.previous_december;
+  if(!prev||prev.year!==Y-1||!prev.rates?.[11])return 0;
+  // Isolate the bridge's climate and date caches. Never use January's rate,
+  // grid or forecast to simulate the preceding December.
+  const original={data,Y,cache,climatePlan};
+  try{
+    data={...data,...prev,bridge:true,load_profiles:null,previous_december:null};
+    Y=prev.year;cache={};climatePlan=undefined;
+    return sim(11,0,false,0).soc;
+  }finally{
+    ({data,Y,cache,climatePlan}=original);
+  }
+}
+function openingSoc(m){
+  if(!usableFor()||iso(m,0)<=launch)return 0;
+  const id=c.sun;
+  if(!carryCache.has(id))carryCache.set(id,new Map());
+  const chain=carryCache.get(id);
+  if(!chain.has(0))chain.set(0,decemberOpening());
+  for(let i=0;i<m;i++){
+    if(chain.has(i+1))continue;
+    const choice=modelChoice(i);
+    const closing=iso(i,days(i)-1)<launch?0:sim(i,choice.s,choice.sell,chain.get(i)).soc;
+    chain.set(i+1,closing);
+  }
+  return chain.get(m);
+}
+
 function configureMorning(changes){
   Object.assign(morning,changes);
-  monthlyCache.clear();
+  invalidateFrom(0);
 }
 function planMorning(rows,dt,soc,s,r,enabled){
   if(!enabled||s===1)return null;
@@ -595,7 +662,7 @@ function scheduledStep(plan,i,pv,load,soc,dt,s,discount,r,common=0){
 let surplusOnly=false;
 function selectSurplus(value){
   surplusOnly=value;
-  monthlyCache.clear();
+  invalidateFrom(0);
 }
 const monthlyCache=new Map();
 // An advisory snapshot, scoped to one report month. Never send this to the inverter.
@@ -644,7 +711,7 @@ function selectRecommended(m){
     const {best}=rankModes(m);
     modelChoices.set(m,{s:best.s,sell:best.sell});
   }
-  monthlyCache.delete(m);
+  invalidateFrom(m);
 }
 
 function compareMonth(m) {
@@ -656,7 +723,8 @@ function compareMonth(m) {
   }
   function replay(s) {
     if(!hours)return sim(m,s);
-    let soc=0,exp=0,imp=0,out=0,charge=0,buy=0,baseline=0,rescued=0,loss=0;
+    const opening=s===1||s===-1?0:openingSoc(m);
+    let soc=opening,exp=0,imp=0,out=0,charge=0,buy=0,baseline=0,rescued=0,loss=0;
     let plan,index=0;
     for(const row of hours) {
       if(s!==-1&&modelChoice(m).sell&&index===0){
@@ -678,6 +746,8 @@ function compareMonth(m) {
     }
     const bill=settle(exp,c.norm[m],r);
     const gain=baseline-buy+bill.sale-bill.fine-c.annual*days(m)/365;
+    // Meter results are actual cash and wear. Inventory marks only apply
+    // to forecasts, never estimate a real meter's opening or closing SOC.
     return {...bill,exp,imp,out,charge,buy,baseline,gain,net:gain-out*c.wear,rescued,loss};
   }
   const choices=[0,1,4,5,6,7,8,9].map(s=>({...replay(s),s}));
@@ -702,17 +772,22 @@ function paybackSeries(cost,monthly,firstMonth) {
   return {points,months};
 }
 
-function sim(m, s = modelChoice(m).s, sellMorning=modelChoice(m).sell) {
+function sim(m, s = modelChoice(m).s, sellMorning=modelChoice(m).sell, start=null) {
+  const opening=s===1?0:Math.min(usableFor(),cl(start??openingSoc(m)));
+  const source=loadSource(m),usage={meter:0,history:0,fallback:0};
   let r = data.rates[m],
-    soc = 0,
+    soc = opening,
     groups = c.groups.map(() => 0),
     detail = [],
-    norm = c.norm[m],
+    norm = data.targets[m],
     count = days(m);
   let ds = arr(count, d => {
-    const key=iso(m,d), input=solar(m,d), rows=[];
+    const key=iso(m,d), input=solar(m,d), rows=[],measured=meterHours(key);
+    const seen=new Set();
     input.forEach(({pv,ref,g,minute},quarter)=>{
-      const load=household(minute/60);
+      const [load,kind]=modelLoad(source,measured,Math.floor(minute/60),seen.has(minute)?1:0);
+      seen.add(minute);
+      usage[kind]++;
       splitSlot(key,minute,15,r,(dt,discount)=>rows.push({pv,ref,g,quarter,load,dt,discount}));
     });
     const plan=sellMorning&&s!==1?planMorning(rows,.25,soc,s,r,true):null;
@@ -722,7 +797,7 @@ function sim(m, s = modelChoice(m).s, sellMorning=modelChoice(m).sell) {
       if(i===plan?.dawn)dawnSOC=soc;
       const price=discount&&s!==2?r.night:r.day;
       const a=scheduledStep(plan,i,pv,load,soc,dt,s,discount,r);
-      soc=a.soc;
+      soc=key<launch?0:a.soc;
       g.forEach((x,k)=>groups[k]+=x*cl(pv*dt-a.loss)/(pv||1));
       const part={pv:cl(pv*dt-a.loss),ref:ref*dt,exp:a.exp,imp:a.imp,loss:a.loss,
         buy:a.imp*price,baseline:load*price*dt,out:a.out,charge:a.charge,load:load*dt,
@@ -751,11 +826,13 @@ function sim(m, s = modelChoice(m).s, sellMorning=modelChoice(m).sell) {
       fine
     } = bill,
     gain = o.baseline - o.buy + sale - fine - c.annual * count / 365;
+  const stock=(soc-opening)*inventoryRate(r);
+  const cashNet=gain-o.out*c.wear;
   return {
     ...o,
     ...bill,
     gain,
-    net: gain - o.out * c.wear,
+    net: cashNet+stock, cashNet, stock, opening, usage,
     groups,
     ds,
     detail,
@@ -784,7 +861,10 @@ function rankModes(m){
   const cents=x=>Math.round(x.net*100);
   rows.sort((a,b)=>cents(b)-cents(a)||Number(b.selected)-Number(a.selected)||Number(a.sell)-Number(b.sell));
   const best=rows[0],selected=rows.find(x=>x.selected);
-  return {rows,references,best,selected,ties:rows.filter(x=>cents(x)===cents(best)).length};
+  const advantage=(cents(best)-cents(selected))/100;
+  const keep=advantage<=threshold();
+  return {rows,references,best,selected,advantage,keep,recommended:keep?selected:best,
+    ties:rows.filter(x=>cents(x)===cents(best)).length};
 }
 
 const card = (name, v, desc, i = 1, unit = '') => '<section class=metric><div class=row>' + t(name) + icon(i, 22) +
@@ -910,7 +990,12 @@ let viewPort;
 window.addEventListener('message',event=>{
   if(event.source!==parent||event.data!=='syf-view'||!event.ports[0]||viewPort)return;
   viewPort=event.ports[0];
-  viewPort.onmessage=({data:view})=>{
+  viewPort.onmessage=({data:view,ports})=>{
+    if(view?.closingYear===Y&&ports[0]){
+      ports[0].postMessage(backupKwh()+openingSoc(12));
+      ports[0].close();
+      return;
+    }
     if(!Number.isInteger(view.page)||!names[view.page]||![0,1,2].includes(view.lang))return;
     const changed=view.lang!==L;
     L=view.lang;
@@ -1227,8 +1312,9 @@ function morningComparison(o,monthName){
     pair('Экономия на штрафе|Penalty savings|חיסכון בקנס',cash(base.fine-o.fine))+
     pair('Изменение расходов на покупки|Change in import costs|שינוי בעלויות רכישה',cash(o.buy-base.buy))+
     pair('Изменение стоимости износа|Change in wear cost|שינוי בעלות הבלאי',cash((o.out-base.out)*c.wear))+
+    pair('Разница в стоимости запаса|Storage value difference|הפרש שווי המלאי',cash(o.stock-base.stock))+
     pair('Дополнительная выгода за месяц|Additional monthly benefit|תועלת חודשית נוספת',cash(o.net-base.net))+
-    note('Сравнение с тем же способом зарядки без утренней продажи. Минус в последней строке означает убыток. Месяц начинается с минимального заряда, остаток в конце не оценивается.|Compared with identical charging without morning export. A negative final amount means a loss. The month starts at minimum SOC and ending energy has no assigned value.|השוואה לאותה טעינה ללא מכירה בבוקר. סכום סופי שלילי מציין הפסד. החודש מתחיל בטעינה מזערית וליתרה בסוף אין ערך כספי.'));
+    note('Сравнение с тем же способом зарядки без утренней продажи. Минус в последней строке означает убыток. Начальный заряд общий, изменение запаса входит в результат.|Compared with identical charging without morning export. A negative final amount means a loss. Both paths start with the same SOC and include the change in stored energy.|השוואה לאותה טעינה ללא מכירה בבוקר. סכום סופי שלילי מציין הפסד. הטעינה ההתחלתית זהה והשינוי במלאי נכלל בחישוב.'));
 }
 
 const descriptions=[
@@ -1243,7 +1329,80 @@ const descriptions=[
   'После дома направлять в сеть до половины лимита, затем заряжать и продавать остаток.|Export up to half the limit after household demand, then charge and export the rest.|אחרי הבית מייצאים עד חצי מהתקרה, טוענים ומוכרים את השאר.',
   'После дома направлять в сеть до 75% лимита, затем заряжать и продавать остаток.|Export up to 75% of the limit after household demand, then charge and export the rest.|אחרי הבית מייצאים עד 75% מהתקרה, טוענים ומוכרים את השאר.'
 ];
-function planPanel(m,b,title){
+const reserveText=()=>pct(socFraction(0))+' · '+en(backupKwh());
+function backupSource(){
+  const id=/^(?:number|input_number|sensor)\.[a-z0-9_]+$/.test(data.reserve_entity)?data.reserve_entity:'';
+  const source=t(({sem:'Sungrow Energy Manager',entity:'Датчик резерва|Backup entity|ישות רזרבה',unavailable:'Резерв недоступен|Reserve unavailable|הרזרבה אינה זמינה'})[data.reserve_source]||
+    'Без Sungrow · настройка модели|No Sungrow · model setting|ללא Sungrow · הגדרת המודל');
+  const value=data.reserve_source==='unavailable'?'':pct((data.reserve_pct??c.reserve_pct??20)/100);
+  return '<small>'+source+(id?' · <bdi>'+id+'</bdi>':'')+(value?' · '+value:'')+'</small>';
+}
+function reserveMissing(){
+  return '<section id="reserveMissing" class="wide"><h2>'+t('Резерв дома неизвестен|Home reserve unknown|הרזרבה לבית אינה ידועה')+'</h2>'+
+    backupSource()+note('Рекомендации приостановлены. В расчётах разряд заблокирован. Проверьте параметр Battery Reserved SoC for Backup в Sungrow или выберите источник резерва в настройках оптимизатора.|Recommendations paused. Simulations block discharge. Check Battery Reserved SoC for Backup in Sungrow or select a reserve entity in the optimizer settings.|ההמלצות מושהות. הפריקה חסומה בחישוב. בדקו את Battery Reserved SoC for Backup ב־Sungrow או בחרו מקור רזרבה בהגדרות המיטוב.')+'</section>';
+}
+function dailyPlan(m){
+  if(iso(m,0).slice(0,7)!==data.today.slice(0,7)||data.reserve_source==='unavailable')return '';
+  const plan=data.daily_plan;
+  const head='<section class="wide" id="dailyPlan"><div class="row"><h2>'+t('План на ближайшие дни|Daily forecast plan|תוכנית לימים הקרובים')+'</h2><span class="pill">'+
+    t('Резерв дома|Home reserve|רזרבה לבית')+' '+reserveText()+'</span></div>';
+  if(!plan?.days?.length||plan.date!==data.today)return head+
+    '<p>'+t('Нет прогноза на оставшиеся часы. Обновите отчёт после получения данных о погоде.|No forecast for the remaining hours. Refresh the report when weather data is available.|אין תחזית לשעות שנותרו. רעננו את הדוח כשנתוני מזג האוויר זמינים.')+'</p></section>';
+  const sensor=plan.source==='sensor';
+  const time=String(plan.at??'').slice(11,16);
+  let text=head+'<p>'+t('От текущего времени|From local time|מהשעה המקומית')+' '+(/^[0-9]{2}:[0-9]{2}$/.test(time)?time:'')+' · '+
+    t(sensor?'SOC по датчику|Sensor SOC|טעינה לפי חיישן':'Нет показаний SOC. Расчёт от резерва|SOC unavailable. Starting at the reserve|אין קריאת טעינה. החישוב מתחיל מהרזרבה')+
+    ' · '+t(plan.load_source==='meters'?'Нагрузка по счётчикам|Meter-based demand|צריכה לפי מונים':'Расчётная нагрузка|Estimated demand|צריכה משוערת')+'</p>';
+  if(plan.below_reserve)text+='<div class="note"><b>'+t('Заряд ниже резерва|Below backup reserve|הטעינה מתחת לרזרבה')+'</b> · '+
+    t('Разряд исключён до восстановления запаса. Солнечный избыток сначала идёт в батарею.|No discharge until the reserve is restored. Solar surplus charges the battery first.|אין פריקה עד להשלמת הרזרבה. עודפי השמש טוענים קודם את הסוללה.')+'</div>';
+  const strategy=x=>t(strategies[x.s]);
+  const energy=x=>Number.isFinite(x)?en(x):'—';
+  const rows=plan.days.filter(x=>validDate(x.date)&&strategies[x.s]);
+  text+=table(['Дата|Date|תאריך','Стратегия|Strategy|אסטרטגיה','Приоритет экспорта|Export priority|עדיפות ליצוא',
+    'SOC · начало и конец|SOC · start and end|טעינה בתחילה ובסוף','Выработка|Generation|ייצור','Продажа утром|Morning sale|מכירה בבוקר',
+    'Заряд от сети|Grid charging|טעינה מהרשת'],rows.map(x=>[
+      '<bdi>'+x.date.slice(8)+'.'+x.date.slice(5,7)+'</bdi>',strategy(x),
+      x.target_w?N(x.target_w/1000,3)+' '+t('кВт|kW|קילוואט'):t('Сначала батарея|Battery first|הסוללה תחילה'),
+      '<bdi dir="ltr">'+N(x.start_pct,1)+'% → '+N(x.end_pct,1)+'%</bdi>',energy(x.pv),
+      x.sell?energy(x.morning_kwh):t('Выкл.|Off|כבוי'),energy(x.grid_kwh)
+    ]));
+  text+='<details class="compare-box"><summary>'+t('Почему выбран этот план|Why this plan|למה נבחרה התוכנית')+'</summary>'+
+    '<p>'+t('Сравниваем варианты до трёх дней вперёд. Для каждого дня показана прибавка за весь оставшийся период относительно сохранения прежнего режима без утренней продажи. Норматив распределён по оставшемуся времени.|We look up to three days ahead. Each gain covers the remaining horizon versus keeping the prior mode without morning sales. The export target is prorated over the remaining time.|התחזית היא לעד שלושה ימים. כל תוספת מתייחסת לתקופה שנותרה לעומת שמירת המצב הקודם ללא מכירת בוקר. יעד היצוא מחולק לפי הזמן שנותר.')+'</p>';
+  for(const x of rows){
+    text+='<h3>'+x.date+'</h3>'+pair('Покупка / продажа|Imports / exports|רכישה / מכירה',energy(x.import_kwh)+' / '+energy(x.export_kwh));
+    if(Number.isFinite(x.min_pct))text+=pair('Минимальный SOC|Lowest SOC|טעינה מזערית',N(x.min_pct,1)+'%');
+    if(strategies[x.baseline])text+=pair('Базовый режим|Baseline mode|מצב בסיס',t(strategies[x.baseline]));
+    if(Number.isFinite(x.threshold))text+=pair(x.held?'Сохраняем режим · выигрыш / порог|Keep mode · gain / threshold|שמירת מצב · רווח / סף':'Смена режима · выигрыш / порог|Switch mode · gain / threshold|שינוי מצב · רווח / סף',cash(x.delta)+' / '+cash(x.threshold));
+    if(x.morning_slots?.length)text+=pair('Начало интервалов утром|Morning interval starts|תחילת מקטעי הבוקר',x.morning_slots.filter(v=>/^\d\d:\d\d$/.test(v)).join(', '));
+  }
+  return text+'</details><small>'+t('Резерв действует в расчёте. Для защиты при отключении сети проверьте настройки резерва инвертора.|The reserve applies to the model. Check the inverter backup settings for power outages.|הרזרבה חלה בחישוב. בדקו את הגדרות הגיבוי בממיר למקרה של הפסקת חשמל.')+'</small></section>';
+}
+function planSummary(m,b,selected,keep,advantage){
+  const profile=loadSource(m);
+  const source=[];
+  if(b.usage.meter)source.push(t('По счётчикам|Meter readings|מדידות מונים')+' · '+N(b.usage.meter/4,2)+' '+t('ч|h|ש׳'));
+  if(b.usage.history)source.push(t('Профиль по счётчикам|Meter profile|פרופיל מונים')+' · '+N(profile.days)+' '+t('дн.|days|ימים'));
+  if(b.usage.fallback)source.push(t('Расчёт по нагрузке дома|Estimated household demand|אומדן צריכת הבית'));
+  const decision=keep?t('Сохранить режим модели|Keep the model mode|להשאיר את מצב המודל'):t('Сменить режим модели|Switch the model mode|לשנות את מצב המודל');
+  return '<div id="strategyDecision" class="note"><b>'+decision+' · '+t(strategies[keep?selected.s:b.s])+'</b><br>'+
+    t('Выигрыш лидера|Top scenario gain|תוספת של התרחיש המוביל')+' '+cash(advantage)+' · '+
+    t('Порог смены за месяц|Monthly switching threshold|סף שינוי חודשי')+' '+cash(threshold())+'</div>'+
+    '<div id="reserveFloor">'+pair('Резерв для дома|Home backup reserve|רזרבה לבית',reserveText())+backupSource()+'</div>'+
+    '<div id="socCarry">'+pair('SOC лидера · начало и конец|Top scenario SOC · start and end|טעינה בתחילה ובסוף בתרחיש המוביל',
+      '<bdi dir="ltr">'+pct(socFraction(b.opening))+' → '+pct(socFraction(b.soc))+'</bdi>')+'</div>'+
+    '<div id="loadSource">'+pair('Потребление дома|Household demand|צריכת הבית',source.join(' · '))+'</div>'+
+    '<details class="compare-box"><summary>'+t('Стоимость запаса энергии|Stored energy value|שווי האנרגיה האגורה')+' · '+cash(b.stock)+'</summary>'+
+    pair('До учёта запаса|Before storage adjustment|לפני התאמת המלאי',cash(b.cashNet))+
+    pair('Оценка за кВт·ч в батарее|Value per stored kWh|שווי לקוט״ש בסוללה',N(inventoryRate(data.rates[m]),4)+' ₪')+
+    pair('Изменение доступного запаса|Available energy change|שינוי במלאי הזמין',en(b.soc-b.opening))+
+    '<p>'+t(iso(m,0)<=launch||(!m&&!data.previous_december&&!Number.isFinite(data.prior_soc_kwh))?
+      'Старт от резерва.|Starting at the reserve.|התחלה מהרזרבה.':
+      !m&&!Number.isFinite(data.prior_soc_kwh)?'Старт по расчёту предыдущего декабря от резерва.|Starting from a December simulation initialized at the reserve.|התחלה לפי הדמיית דצמבר הקודם מהרזרבה.':
+      'Старт с остатком предыдущего месяца в модели.|Opening balance carried from the previous modeled month.|יתרת הפתיחה הועברה מהחודש הקודם במודל.')+' '+
+    t('Изменение запаса оценено по меньшему тарифу покупки с учётом потерь и износа. Сумма не входит в счёт.|The storage change uses the lower import rate after losses and wear. It is excluded from the bill.|השינוי מוערך לפי מחיר הרכישה הנמוך לאחר הפסדים ובלאי ואינו נכלל בחשבון.')+'</p></details>';
+}
+
+function planPanel(m,b,title,summary){
   const plan=semAdvice(m,b),chosen=modelChoices.has(m);
   const kw=w=>N(w/1000,3)+' '+t('кВт|kW|קילוואט');
   const watts=w=>N(w)+' '+t('Вт|W|ואט');
@@ -1290,15 +1449,15 @@ function planPanel(m,b,title){
     '<div class="plan-grid">'+row('Приоритет экспорта|Export priority|עדיפות ליצוא',priority,reserve)+
     row('Утренняя продажа|Morning export|מכירה בבוקר',sale?t('По потребности|As needed|לפי הצורך'):no,en(plan.morningKwh)+' · '+t('за месяц|this month|בחודש'))+
     row('Заряд от сети|Grid charging|טעינה מהרשת',plan.gridCharge?yes:no,plan.nightHold?t('Сохранять заряд в часы скидки|Hold during discount|שמירת טעינה בהנחה'):t('Режим модели|Model setting|מצב במודל'))+'</div>'+
-    '<p>'+explanation+'</p><div class="plan-actions"><button id="selectPlan" class="'+(chosen?'':'primary')+'" onclick="selectRecommended(M);render()">'+
+    summary+'<p>'+explanation+'</p><div class="plan-actions"><button id="selectPlan" class="'+(chosen?'':'primary')+'" onclick="selectRecommended(M);render()">'+
     t(chosen?'Сбросить выбор|Reset selection|איפוס הבחירה':'Выбрать для модели|Use in model|בחירה למודל')+'</button><small role="status">'+
-    t(chosen?'Выбрано в модели до обновления отчёта. SEM не изменён.|Selected until report refresh. SEM is unchanged.|נבחר במודל עד רענון הדוח. לא בוצע שינוי ב־SEM.':'Только для выбранного месяца. Управление оборудованием отключено.|Selected month only. Device control is disabled.|לחודש הנבחר בלבד. השליטה בציוד כבויה.')+'</small></div>'+
+    t(chosen?'Выбрано в модели до обновления отчёта. SEM не изменён.|Selected until report refresh. SEM is unchanged.|נבחר במודל עד רענון הדוח. לא בוצע שינוי ב־SEM.':'Меняется режим этого месяца и начальный заряд следующих. Оборудование не затрагивается.|Changes this month’s mode and subsequent opening SOC. No device control.|שינוי המצב החודשי וטעינת הפתיחה בחודשים הבאים. אין שליטה בציוד.')+'</small></div>'+
     '<div class="sem"><h3>Sungrow Energy Manager</h3><small>'+t('Ближайшие ручные настройки SEM 4.3.0. Значения на устройстве не проверялись.|Closest manual settings in SEM 4.3.0. Device values have not been verified.|ההגדרות הידניות הקרובות ביותר ב־SEM 4.3.0. הערכים במכשיר לא נבדקו.')+'</small>'+sem+
     '<small>'+t('Контроль импорта, допуски, задержки и шаг регулировки модель не определяет. Цель SEM не заменяет ограничение выдачи инвертора.|The model does not set import control, tolerances, delays or steps. An SEM target does not replace the inverter export limit.|המודל אינו קובע בקרת יבוא, סבילות, השהיות או צעדים. יעד SEM אינו מחליף את מגבלת היצוא בממיר.')+'</small></div>';
 }
 
 function recommendation(m,monthName){
-  const {rows,references,best:b,selected:a,ties}=rankModes(m);
+  const {rows,references,best:b,selected:a,ties,advantage,keep}=rankModes(m);
   const mode=x=>t(strategies[x.s])+' · '+t(x.sell?'с утренней продажей|morning export on|עם מכירה בבוקר':'без утренней продажи|morning export off|ללא מכירה בבוקר');
   const signed=x=>Math.abs(x)<.005?cash(0):(x>0?'+':'−')+cash(Math.abs(x));
   const delta=x=>(Math.round(x.net*100)-Math.round(a.net*100))/100;
@@ -1307,17 +1466,18 @@ function recommendation(m,monthName){
     ['Разница в выручке с Urban|Change in sales with Urban|שינוי בהכנסה עם תוספת',b.sale-a.sale],
     ['Экономия на покупке|Import savings|חיסכון ברכישה',a.buy-b.buy],
     ['Экономия на штрафе|Penalty savings|חיסכון בקנס',a.fine-b.fine],
-    ['Экономия на износе|Wear savings|חיסכון בבלאי',(a.out-b.out)*c.wear]
+    ['Экономия на износе|Wear savings|חיסכון בבלאי',(a.out-b.out)*c.wear],
+    ['Изменение стоимости запаса|Stored energy value change|שינוי בערך האנרגיה האגורה',b.stock-a.stock]
   ].sort((x,y)=>Math.abs(y[1])-Math.abs(x[1]));
   const tableRows=rows.map((x,i)=>[
     (i===0?'<strong>'+icon(16,16)+' ':'')+mode(x)+(i===0?'</strong>':'')+(x.selected?' '+icon(17,16):''),
-    cash(x.net),signed(delta(x)),en(x.morningExport),cash(x.sale),cash(x.buy),cash(x.fine),cash(x.out*c.wear)]);
+    cash(x.net),signed(delta(x)),en(x.morningExport),cash(x.sale),cash(x.buy),cash(x.fine),cash(x.out*c.wear),signed(x.stock),pct(socFraction(x.soc))]);
   const details=(title,html)=>'<details class="compare-box"><summary>'+t(title)+'</summary>'+html+'</details>';
   const other=rows.find(x=>x.s===b.s&&x.sell!==b.sell);
   const effect=b.sell?b.net-other.net:other.net-b.net;
   const advice=Math.abs(effect)<.005?'Утренняя продажа не меняет выгоду|Morning export makes no difference|מכירת בוקר אינה משנה את התועלת':
     effect>0?'Выгоднее продавать утром|Morning export pays more|עדיף למכור בבוקר':'Выгоднее без утренней продажи|Skipping morning export pays more|עדיף ללא מכירה בבוקר';
-  return planPanel(m,b,heading)+
+  return dailyPlan(m)+planPanel(m,b,heading,planSummary(m,b,a,keep,advantage))+
     '<details class="compare-box"><summary>'+t('Как выбрана стратегия|How the strategy was chosen|כיצד נבחרה האסטרטגיה')+'</summary>'+
     pair('Выбранный вариант|Selected model|מודל נבחר',mode(a))+
     pair('Выгода выбранного варианта|Selected benefit|תועלת במצב נבחר',cash(a.net))+
@@ -1327,9 +1487,9 @@ function recommendation(m,monthName){
       '<p>'+t('Что даёт разницу. Плюс повышает выгоду, минус уменьшает её.|What changed. Positive values increase benefit and negative values reduce it.|מה השתנה. ערך חיובי מגדיל את התועלת וערך שלילי מקטין אותה.')+'</p>'+breakdown.map(([k,v])=>pair(k,signed(v))).join(''))+
     pair(advice,cash(Math.abs(effect)))+
     pair('Утренний экспорт в лучшем варианте|Morning sales in top mode|יצוא בוקר במצב המוביל',en(b.morningExport))+
-    note('Сравниваем 14 вариантов с батареей при одинаковой выработке и нагрузке с шагом 15 минут. Месяц начинается с минимального заряда. Остаток в конце не оценивается. Выгода равна экономии на покупках относительно дома без станции плюс продажи за вычетом штрафа, расходов и износа. Рекомендация не меняет настройки SEM.|14 battery modes share the same 15-minute generation and demand. Initial charge is minimal. Ending energy is not priced. Benefit is avoided imports versus no plant plus sales less penalties, costs and wear. SEM settings stay unchanged.|נבדקות 14 אפשרויות עם סוללה באותו ייצור ועומס ברבעי שעה. הטעינה מתחילה במינימום וליתרה אין ערך כספי. התועלת כוללת חיסכון לעומת בית ללא מערכת והכנסות בניכוי קנס, הוצאות ובלאי. הגדרות SEM אינן משתנות.')+
+    note('Сравниваем 14 вариантов с батареей при одинаковой выработке и нагрузке с шагом 15 минут. Начальный заряд общий. Выгода включает экономию на покупке, продажу и изменение стоимости запаса за вычетом штрафа, расходов и износа. SEM не меняется.|Fourteen strategies share the same opening SOC and 15-minute inputs. Results include import savings, sales and change in stored value less penalties, expenses and wear. SEM stays unchanged.|לכל 14 החלופות טעינה התחלתית ונתוני רבע שעה זהים. התועלת כוללת חיסכון, מכירות ושינוי בשווי המלאי בניכוי קנסות, הוצאות ובלאי. אין שינוי ב־SEM.')+
     '</details><div class=ranking>'+details('Рейтинг всех вариантов · '+icon(17,16)+' выбранный|All modes ranked · '+icon(17,16)+' selected|דירוג כל האפשרויות · '+icon(17,16)+' בחירה',
-      table(['Стратегия|Strategy|אסטרטגיה','Выгода|Benefit|תועלת','Разница|Difference|הפרש','Продано утром|Morning export|יצוא בוקר','Продажа|Sales|מכירה','Покупка|Imports|רכישה',fineT,wearTitle],tableRows)+
+      table(['Стратегия|Strategy|אסטרטגיה','Выгода|Benefit|תועלת','Разница|Difference|הפרש','Продано утром|Morning export|יצוא בוקר','Продажа|Sales|מכירה','Покупка|Imports|רכישה',fineT,wearTitle,'Запас, ₪|Storage, ₪|מלאי, ₪','SOC на конец|Closing SOC|טעינה בסוף'],tableRows)+
       [0,4,5,6,7,8,9].map(i=>'<p><b>'+t(strategies[i])+'</b> — '+t(descriptions[i])+'</p>').join(''))+'</div>'+
     details('Для справки · вне рейтинга|Reference only · excluded from ranking|להשוואה בלבד מחוץ לדירוג',references.map(x=>pair(strategies[x.s],cash(x.net))).join(''))+'</section>';
 }
@@ -1550,7 +1710,8 @@ function render() {
       ]))+explain;
     }
   }
-  if (P === 7) {
+  if(P===7&&data.reserve_source==='unavailable')body=reserveMissing();
+  else if (P === 7) {
     const history=compareMonth(M).measured?'<details class="compare-box"><summary>'+t('Отдельное сравнение по почасовым счётчикам|Separate hourly meter comparison|השוואה נפרדת לפי מונים שעתיים')+'</summary>'+body+'</details>':'';
     body=iso(M,days(M)-1)<launch?note('До запуска станции|Before commissioning|לפני הפעלת המערכת'):recommendation(M,mn[M])+(modelChoice(M).sell?morningComparison(o,mn[M]):'')+history+
       '<details class="compare-box"><summary>'+t('Выгодна ли перепродажа ночной энергии?|Is overnight resale profitable?|האם מכירת אנרגיה שנקנתה בלילה משתלמת?')+'</summary>'+
@@ -1584,6 +1745,9 @@ function render() {
     .price)) + pair('Доплата Urban в пределах нормы|Urban bonus within target|תוספת Urban עד היעד', cash(c.bonus)+' / '+u())+pair(wearTitle, N(c.wear,4)+' ₪ / '+u()) + pair(fineT, cash(c.fine)) + pair(quota, en(o.norm)) + pair(
     'КПД полного цикла батареи|Battery round-trip efficiency|נצילות מחזור סוללה מלא', c.eff + '%') + pair('Доступно для заряда|Available to charge|זמין לטעינה',N(c.charge_kw,2)+' kW') +
     pair('Мощность разряда|Discharge power|הספק פריקה',N(c.limit,2)+' kW') +
+    pair('Резерв для дома|Home backup reserve|רזרבה לבית',data.reserve_source==='unavailable'?'—':reserveText())+backupSource()+
+    pair('Доступно сверх резерва|Usable above reserve|זמין מעל הרזרבה',en(usableFor()))+
+    pair('Порог смены за месяц|Monthly switching threshold|סף שינוי חודשי',cash(threshold()))+
     pair('Инвестиции|Investment|השקעה', cash(c.cost)) + note(
     'Откройте «Настройки» в меню, затем «Настроить» в Solar Yield Forecast.|Open Settings in the menu, then Configure in Solar Yield Forecast.|פתחו הגדרות בתפריט ואז הגדרה ב־Solar Yield Forecast.'
     ));
@@ -1602,6 +1766,7 @@ function render() {
        t('Пик оценивается отдельно для солнечных дней. При наличии архива долгосрочный прогноз плавно распределяет месячную энергию по дням до учёта ограничений. Замеры и прогноз погоды сохраняются.|Sunny peaks are estimated separately. With a weather archive, the long-range model distributes monthly energy smoothly across days before curtailment. Readings and weather forecasts stay unchanged.|שיא ההספק ביום שמש מחושב בנפרד. כאשר יש ארכיון מזג אוויר, התחזית לטווח ארוך מפזרת את האנרגיה החודשית בהדרגה בין הימים לפני מגבלות הייצור. המדידות ותחזית מזג האוויר נשמרות.')));
   }
   if(P===5)body+=wearInfo();
+  if(data.reserve_source==='unavailable'&&P!==7&&P!==9)body=reserveMissing()+body;
   if([0,7,8].includes(P))body=semNote()+body;
   if([0,3,4,6,7,8].includes(P)){
     const period=([3,6].includes(P)?all.flatMap(m=>m.ds):ds).filter(d=>d.elapsed).map(d=>data.grid[d.day]);

@@ -246,10 +246,22 @@ const fs=require('node:fs');
    panel.hass={...panel.hass,language:'ru',callApi:async(method,path)=>{
      window.reportCalls.push({method,path});
      if(!path.includes('/balance/'))return {};
-     return {observed:{'2026-12-02':{kw:11.75,time:'12:30'}},year:2026,today:'2026-12-15',hour:15,latitude:31,longitude:35,offset:Array(12).fill(2),
-       groups:[[48,30,180,32.16]],options:{commissioned:'2026-09-01',cost:100000,bat:30000,capacity:40,usable:36,eff:90,wear:.06,limit:10,load:38,annual:0,cap:15,inverter:25,fade:1},
+     const data={observed:{'2026-12-02':{kw:11.75,time:'12:30'}},year:2026,today:'2026-12-15',hour:15,latitude:31,longitude:35,offset:Array(12).fill(2),
+       groups:[[48,30,180,32.16]],options:{commissioned:'2026-09-01',cost:100000,bat:30000,capacity:40,usable:36,eff:90,wear:.06,limit:10,load:38,annual:0,cap:15,inverter:25,fade:1,reserve_pct:20,switch_threshold:5},
        rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week1:true}),
        grid:{'2026-11-01':{grid_import:30,cheap:10}},saved:{},forecast:{},pv:{'2026-12-01':50},targets:Array(12).fill(1141.5)};
+     Object.assign(data,{reserve_source:'sem',reserve_entity:'number.sungrow_backup',reserve_pct:20});
+     data.load_profile={source:'meters',days:21,hours:Array(24).fill(1.5)};
+     data.live_soc=52;
+     // No previous_december or prior_soc_kwh in this response. Only the
+     // departing iframe can supply the selected December closing balance.
+     if(path==='solar_yield_forecast/balance/test/2027'){
+       return {...data,year:2027,observed:{},grid:{},pv:{}};
+     }
+     data.daily_plan={date:data.today,at:data.today+'T11:15:00+02:00',source:'sensor',load_source:'meters',floor:20,
+       days:[{date:data.today,s:8,sell:false,morning_kwh:0,start_pct:52,end_pct:61,pv:68.5,
+         import_kwh:4,export_kwh:38,delta:.7,hold:false,target_w:7500}]};
+     return data;
    }};
  },balanceHtml);
  const app=page.locator(panelTag);
@@ -293,6 +305,57 @@ const fs=require('node:fs');
    const dir=lang==='he'?'rtl':'ltr';
    await frame.locator('html[lang="'+lang+'"][dir="'+dir+'"]').waitFor();
    assert.equal(await app.locator('header').getAttribute('dir'),dir);
+ };
+ // Check the actual mobile cards, including the final field below the fold.
+ const checkMobileTable=async(table,columns)=>{
+   const headers=await table.evaluate(el=>[...el.tHead.rows[0].cells].map(th=>th.textContent.trim()));
+   assert.equal(headers.length,columns);
+   assert.ok(headers.every(Boolean),headers.join(' | '));
+   assert.ok(await table.evaluate((el,names)=>[...el.tBodies[0].rows].every(row=>
+     row.cells.length===names.length && [...row.cells].every((cell,i)=>
+       cell.dataset.label===names[i] && cell.textContent.trim() && cell.scrollWidth<=cell.clientWidth+1)),headers),
+     'Each field must fit and match its localized heading');
+   const last=table.locator('tbody td').last();
+   await last.scrollIntoViewIfNeeded();
+   assert.ok(await last.evaluate(el=>{
+     const rect=el.getBoundingClientRect();
+     return rect.top>=-1 && rect.bottom<=innerHeight+1 && rect.left>=-1 && rect.right<=innerWidth+1;
+   }),'Last field must be reachable by scrolling');
+ };
+ const checkPlan=async lang=>{
+   const reserve=await frame.locator('#semPlan #reserveFloor').innerText();
+   assert.match(reserve,/20\s*%/);
+   assert.match(reserve,/\b8\s*(?:кВт·ч|kWh|קוט״ש)/);
+   assert.match(reserve,/Sungrow/);
+   assert.match(reserve,/number\.sungrow_backup/);
+   const carry=await frame.locator('#socCarry').innerText();
+   const levels=[...carry.matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)].map(x=>Number(x[1].replace(',','.')));
+   assert.equal(levels.length,2,carry);
+   assert.ok(levels.every(value=>value>=20&&value<=100),carry);
+   const source=await frame.locator('#loadSource').innerText();
+   assert.match(source,/\b21\b/);
+   assert.match(source,{ru:/сч[её]тчик/i,en:/meter/i,he:/מונ/}[lang]);
+   const decision=await frame.locator('#strategyDecision').innerText();
+   const values=[...decision.matchAll(/₪([\d.,\u00a0\u202f]+)/g)].map(x=>
+     Number(lang==='ru'?x[1].replace(/\s/g,'').replace(',','.'):x[1].replaceAll(',','')));
+   assert.equal(values.length,2,decision);
+   const [gain,threshold]=values;
+   assert.equal(threshold,5,decision);
+   assert.ok(gain>=0,decision);
+   const action={ru:['Сохранить','Сменить'],en:['Keep','Switch'],he:['להשאיר','לשנות']}[lang];
+   assert.ok(decision.startsWith(action[Number(gain>threshold)]),decision);
+   const daily=frame.locator('#dailyPlan');
+   assert.match(await daily.innerText(),/11:15/);
+   assert.equal(await daily.locator('tbody tr').count(),1);
+   const row=await daily.locator('tbody tr').innerText();
+   assert.match(row,/15\.12/);
+   assert.match(row,/52\s*%.*61\s*%/s);
+   assert.match(row,lang==='ru'?/68,5/:/68\.5/);
+   assert.match(row,/7[.,]5\s*(?:кВт|kW|קילוואט)/);
+   await checkMobileTable(daily.locator('table'),7);
+   const details=daily.locator('details');
+   await details.locator('summary').click();
+   assert.match(await details.innerText(),/2026-12-15.*\b4\s+(?:кВт·ч|kWh|קוט״ש)\s*\/\s*38\s+(?:кВт·ч|kWh|קוט״ש)/s);
  };
  // Check the single panel menu across the desktop and mobile breakpoints.
  await page.setViewportSize({width:390,height:340});
@@ -344,9 +407,20 @@ const fs=require('node:fs');
    }
    if(i===7){
      assert.match(await frame.locator('.winner').innerText(),/Лучший результат в модели/);
+     await checkPlan('ru');
+     const month=frame.locator('header select').first();
+     await month.selectOption('10');
+     assert.equal(await frame.locator('#dailyPlan').count(),0,'November must not display the December plan');
+     await month.selectOption('11');
+     await frame.locator('#dailyPlan tbody tr').waitFor();
      await frame.locator('.winner .ranking summary').first().click();
      assert.equal(await frame.locator('.winner .ranking table tbody tr').count(),14);
      assert.equal(await frame.locator('.winner .ranking table tbody tr').first().locator('strong svg path').count(),1);
+     const ranking=frame.locator('.winner .ranking table');
+     await checkMobileTable(ranking,10);
+     assert.deepEqual((await ranking.locator('th').allTextContents()).slice(-2),['Запас, ₪','SOC на конец']);
+     assert.ok(await ranking.locator('tbody tr').evaluateAll(rows=>rows.every(row=>
+       row.cells[8].innerText.includes('₪') && row.cells[9].innerText.includes('%'))));
      const sem=frame.locator('#semPlan');
      const choose=frame.locator('#selectPlan');
      await sem.waitFor();
@@ -440,6 +514,7 @@ const fs=require('node:fs');
    }
    for(const i of [0,1,3,4,5,6,7,8,9]){
      await navigate(i);
+     if(i===7)await checkPlan(lang);
      if(i===9)await frame.locator('.bill-tabs button').last().click();
      for(const el of [app, frame.locator('html')]){
        const overflow=await el.evaluate(node=>node.scrollWidth-node.clientWidth);
@@ -448,6 +523,24 @@ const fs=require('node:fs');
      if(lang!=='ru')assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity|[А-Яа-яЁё]/);
    }
  }
+ // Verify the public year switch, including the sandbox MessageChannel.
+ await navigate(7);
+ const month=frame.locator('header select').first();
+ assert.equal(await month.inputValue(),'11');
+ await frame.locator('#selectPlan').click();
+ await frame.locator('#semPlan[data-selected="true"]').waitFor();
+ const soc=()=>frame.locator('#socCarry bdi').innerText().then(text=>text.split(' → '));
+ const [,closing]=await soc();
+ assert.ok(parseFloat(closing)>20,'December closing SOC must differ from the fallback reserve: '+closing);
+ const calls=await page.evaluate(()=>window.reportCalls.length);
+ await app.locator('#year').selectOption('2027');
+ await frame.locator('#semPlan h2').filter({hasText:'2027'}).waitFor();
+ assert.deepEqual(await page.evaluate(n=>window.reportCalls.slice(n),calls),
+   [{method:'GET',path:'solar_yield_forecast/balance/test/2027'}]);
+ await month.selectOption('0');
+ assert.equal((await soc())[0],closing,'January must start at the selected December closing SOC');
+ assert.equal(await frame.locator('#semPlan').getAttribute('data-selected'),'false');
+ assert.equal(await frame.locator('#dailyPlan').count(),0);
  await navigate(-1);
  assert.equal(await app.locator('ha-card').getAttribute('lang'),'he');
  await languagePicker.selectOption('auto');
