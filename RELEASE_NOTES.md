@@ -1,43 +1,37 @@
-## Solar Yield Forecast 1.20.0
+## Solar Yield Forecast 1.21.0
 
 ### Русский
 
-В **Оптимизации** выберите текущий месяц. Над месячным рейтингом появится **План на ближайшие дни**. Модель выбирает режим на каждый день с учётом следующих дней. Она использует 15-минутный прогноз от текущего времени до конца третьего календарного дня. При пропусках план сокращается. Без прогноза на сегодня оперативной рекомендации нет.
+В **Обзоре** появился переход **Батарея сегодня**. В **Оптимизации** выберите текущий месяц. Сначала видны решение, прогноз выработки по дням и график заряда до полуночи. Минимум показывает, сколько может остаться в батарее. Специально разряжать её до этой отметки не требуется. Расход на дом, утренняя продажа и её расчётная выгода показаны отдельно. Месячные сценарии открываются по нажатию.
 
-- В Home Assistant откройте **Solar Yield Forecast → Настроить → Оптимизатор**. Если установлен один Sungrow Energy Manager (SEM), интеграция читает из него резерв и текущий заряд (SOC). Каждый источник можно выбрать вручную. Без SEM интеграция ищет единственный параметр **Battery Reserved SoC for Backup**. Ручной резерв 20% по умолчанию применяется только при отсутствии источников.
-- При недоступном или неоднозначном источнике резерва модель блокирует разряд и скрывает оперативную рекомендацию и подсказки SEM. Проверьте привязку резерва в «Оптимизаторе».
-- Без показаний SOC план начинается с нижней границы. Если полезная ёмкость требует большего резерва, действует более высокий минимум. При заряде ниже него модель направляет солнечные излишки на восстановление резерва и исключает разряд до его восстановления.
-- Модель использует почасовую нагрузку дома по счётчикам, при пропусках — средние за последние 28 завершённых дней, затем заданную нагрузку. Заряд переходит между месяцами. Выгода учитывает износ и изменение запаса энергии.
-- При известном резерве модель ранжирует 14 вариантов. Если выигрыш не превышает месячный порог (по умолчанию 5 ₪), модель рекомендует сохранить выбранный режим. Лидера можно проверить и при небольшом выигрыше. Для суточной рекомендации порог делится на число дней в месяце.
+**Управление по модели** по умолчанию выключено. Для пробного запуска обновите [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) до 4.4.0 и Solar Yield Forecast до 1.21.0 через HACS. Перезапустите Home Assistant и обновите страницу. Сохраните существующие записи интеграций.
 
-План носит рекомендательный характер. Интеграция не меняет работу инвертора, настройки SEM и показания счётчиков. Резерв модели не гарантирует запас энергии при отключении сети.
+1. Проверьте в SEM резерв, датчики заряда и экспорта, штатную цель и включите **Контроль экспорта** (Grid Target). Проверьте лимит экспорта и расписание скидки в Solar. Нужен один экземпляр каждой интеграции с общими датчиками, часовым поясом и расписанием.
+2. Администратор может включить тумблер в **Оптимизации** или SEM. При **ON** SEM временно использует дневную цель экспорта по прогнозу. Ноль даёт приоритет заряду от солнца. Настройка ограничивает приоритет экспорта перед зарядом, а физический лимит остаётся в инверторе. Модель не запускает заряд от сети или продажу из батареи. Новые утренние продажи заблокированы до **OFF**, даже на паузе. Уже начавшийся сеанс завершает SEM.
+3. При **OFF** действуют обычные настройки SEM. Ручная смена штатной цели также отключает модель. После перезапуска сохраняется выбор пользователя. Для работы нужен свежий план. При потере данных проверьте причину паузы и дождитесь подтверждения восстановления в SEM.
 
-**Обновление.** Установите 1.20.0 через HACS, перезапустите Home Assistant и обновите страницу. Сохраните существующую запись интеграции. При ручной установке замените папку интеграции целиком и отдельно установленную копию карточки, если она есть.
+Прогноз использует Open-Meteo, параметры панелей, историю станции, нагрузку дома, тарифы, норматив, резерв, КПД и износ. Активный план пересчитывается в фоне с обновлением прогноза или изменением заряда. Горизонт до трёх дней. Выгода в ₪ оценивается относительно вашей цели SEM на выбранный день. Суммы за пересекающиеся периоды не складываются. Подтвердить экономию можно только по фактическим данным.
 
 ### English
 
-Open **Optimization** for the current month. The **Daily forecast plan** above the monthly ranking picks a strategy for each day, accounting for the days ahead. It uses the 15-minute forecast from now through the end of the third calendar day. A gap shortens the plan. Without today’s forecast there is no short-term recommendation.
+Open **Battery today** on **Overview** or select the current month in **Optimization**. See the decision, daily solar outlook and charge curve to midnight. The forecast low is an estimate. There is no need to discharge to that point. Expand the breakdown to separate household demand, morning export and the modeled benefit of that sale. Monthly scenarios remain advisory.
 
-- Open **Solar Yield Forecast → Configure → Optimizer** in Home Assistant. A single Sungrow Energy Manager (SEM) supplies the reserve and current state of charge (SOC). You can override either source. Without SEM, the integration looks for a single **Battery Reserved SoC for Backup** setting. The manual reserve defaults to 20% and applies only when no source is configured or detected.
-- When the reserve source is unavailable or ambiguous, the model blocks discharge and hides the daily recommendation and SEM suggestions. Check the reserve selection in **Optimizer**.
-- Without a valid SOC reading, the plan starts at the reserve. A stricter usable capacity limit takes precedence. Below that minimum the model prioritizes surplus solar charging and blocks discharge until the reserve recovers.
-- The model derives hourly household demand from meters. Gaps use hourly averages from up to 28 completed days, then the configured load. Battery energy carries across months. Modeled benefit includes wear and the change in stored energy.
-- With a known reserve the model ranks 14 scenarios. If the gain is at or below the monthly threshold (₪5 by default), the model suggests keeping the selected mode. You can still simulate the leader. The daily threshold is the monthly amount divided by the number of days in that month.
+**Model control** defaults to **OFF**. Update [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) to 4.4.0 and Solar Yield Forecast to 1.21.0 in HACS. Restart Home Assistant and refresh the page. Keep both entries.
 
-The plan is advisory. It leaves the inverter, SEM settings and meter readings unchanged. The modeled reserve cannot guarantee backup power during an outage.
+1. Verify reserve, SOC, export readings and the normal SEM target. Enable **Grid Target**. Check the Solar export cap and discount hours. Pair one entry of each integration with matching sensors, time zone and schedule.
+2. An administrator can switch **ON** in **Optimization** or SEM. SEM temporarily adjusts the daytime export target. Zero prioritizes solar charging. The inverter retains its physical limit. The model cannot initiate grid charging or battery sales. New morning sales are blocked until **OFF**, even while paused. SEM finishes any existing session.
+3. **OFF** returns control to your normal SEM settings. Editing the normal export target also turns the model off. Your choice survives a restart. A fresh plan is required. Check the pause reason and verify recovery in SEM after data loss.
 
-**Update.** Install 1.20.0 in HACS, restart Home Assistant and refresh the page. Keep the existing integration entry. For manual installations, replace the entire integration folder and any separately installed copy of the card.
+Inputs include Open-Meteo, panel geometry, station history, household load, tariffs, export quota, reserve, efficiency and wear. Forecast and charge changes trigger background updates. Estimated gains in ₪ compare the selected day with your SEM target over a horizon of up to three days. Do not add overlapping estimates. Only measurements can confirm savings.
 
 ### עברית
 
-במסך **מיטוב** בחרו את החודש הנוכחי. מעל הדירוג החודשי מוצגת **תוכנית לימים הקרובים**. המודל בוחר אסטרטגיה לכל יום תוך התחשבות בימים הבאים. התכנון מבוסס על תחזית במרווחים של רבע שעה, מעכשיו ועד סוף היום הקלנדרי השלישי. פער בתחזית מקצר את התוכנית. ללא תחזית להיום אין המלצה לטווח הקצר.
+במסך **סקירה** לחצו על **הסוללה היום** או בחרו בחודש הנוכחי במסך **מיטוב**. תחילה מוצגים ההחלטה, תחזית הייצור לפי יום וגרף הטעינה עד חצות. המינימום הוא תחזית ואין צורך לפרוק את הסוללה עד אליו. בפירוט מוצגות בנפרד צריכת הבית, מכירת הבוקר והתועלת הצפויה ממנה. התרחישים החודשיים מיועדים להשוואה בלבד.
 
-- בהגדרות האינטגרציה Solar Yield Forecast ב־Home Assistant פתחו את **מיטוב**. אם קיימת התקנה יחידה של Sungrow Energy Manager (SEM), המערכת קוראת ממנה את הרזרבה ואת מצב הטעינה הנוכחי (SOC). אפשר לבחור כל מקור בנפרד. ללא SEM מתבצע חיפוש של הגדרה יחידה בשם **Battery Reserved SoC for Backup**. הרזרבה הידנית, שברירת המחדל שלה היא 20%, חלה רק בהיעדר מקור מוגדר או מזוהה.
-- אם מקור הרזרבה אינו זמין או שיש כמה מקורות אפשריים, המודל מונע פריקה ומסתיר את ההמלצה היומית ואת ההצעות להגדרת SEM. בדקו את בחירת מקור הרזרבה במסך **מיטוב**.
-- כשאין קריאת טעינה תקינה, התכנון מתחיל בגבול התחתון. אם הקיבולת השימושית מחייבת רזרבה גבוהה יותר, הסף הגבוה קובע. כשהטעינה נמוכה ממנו המודל נותן עדיפות לטעינה מעודפי ייצור סולארי ומונע פריקה עד להשלמת הרזרבה.
-- המודל מחשב את צריכת הבית לפי קריאות שעתיות של המונים. להשלמת פערים הוא משתמש בממוצעים של עד 28 ימים מלאים ואחר כך בנתוני הצריכה שהוגדרו. יתרת האנרגיה עוברת מחודש לחודש. חישוב התועלת כולל בלאי ושינויים באנרגיה האגורה.
-- כשהרזרבה ידועה המודל מדרג 14 תרחישים. כשהתוספת לתועלת אינה עולה על הסף החודשי (5 ₪ כברירת מחדל), המודל ממליץ להישאר במצב שנבחר. עדיין אפשר לבדוק את התרחיש המוביל. הסף היומי הוא הסכום החודשי חלקי מספר הימים באותו חודש.
+**בקרה לפי המודל** כבויה כברירת מחדל. עדכנו דרך HACS את [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) לגרסה 4.4.0 ואת Solar Yield Forecast לגרסה 1.21.0. הפעילו מחדש את Home Assistant ורעננו את הדף. שמרו את רשומות האינטגרציות הקיימות.
 
-התוכנית היא המלצה בלבד. פעולת הממיר, הגדרות SEM וקריאות המונים נשארות ללא שינוי. הרזרבה במודל אינה מבטיחה גיבוי בהפסקת חשמל.
+1. בדקו ב־SEM את הרזרבה, חיישני הטעינה והיצוא ואת היעד הרגיל. הפעילו **Grid Target**. בדקו את מגבלת היצוא ושעות ההנחה ב־Solar. דרושה התקנה אחת מכל אינטגרציה עם אותם חיישנים, אזור זמן ולוח הנחה.
+2. מנהל יכול להפעיל **ON** במסך **מיטוב** או ב־SEM. המערכת מתאימה זמנית את יעד היצוא בשעות היום. אפס נותן עדיפות לטעינה מהשמש. מגבלת הממיר נשמרת. המודל אינו מפעיל טעינה מהרשת או מכירה מהסוללה. מכירות בוקר חדשות חסומות עד **OFF**, גם בהשהיה. SEM מסיים פעולה שכבר החלה.
+3. **OFF** מחזיר את הגדרות SEM הרגילות. גם שינוי ידני של יעד היצוא מכבה את המודל. הבחירה נשמרת לאחר הפעלה מחדש. נדרשת תוכנית עדכנית. אם חסרים נתונים בדקו את סיבת ההשהיה ואת אישור השחזור ב־SEM.
 
-**עדכון.** התקינו את גרסה 1.20.0 דרך HACS, הפעילו מחדש את Home Assistant ורעננו את הדף. שמרו את רשומת האינטגרציה הקיימת. בהתקנה ידנית החליפו את כל תיקיית האינטגרציה וגם את עותק הכרטיס אם הותקן בנפרד.
+התחזית מתחשבת בנתוני Open-Meteo, בכיווני הפאנלים, בהיסטוריה, בצריכת הבית, בתעריפים, במכסה, ברזרבה, בנצילות ובבלאי. התוכנית מתעדכנת ברקע עם שינוי בתחזית או בטעינה. התועלת בשקלים מחושבת ביחס ליעד SEM הרגיל ביום שנבחר, לתקופה של עד שלושה ימים. אין לחבר אומדנים חופפים. החיסכון בפועל דורש אימות במדידות.

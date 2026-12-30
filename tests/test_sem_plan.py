@@ -1,0 +1,265 @@
+"""Exercise the SEM offer without Home Assistant, device calls or a dashboard."""
+
+import asyncio
+from datetime import datetime, time, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+
+from test_planner import TZ, forecast, options
+from solar_yield_forecast.planner import DailyPlanner, _dispatch, calculate
+from solar_yield_forecast.tariff import RATES
+
+
+NOW = datetime(2026, 12, 31, 9, 5, tzinfo=TZ)
+
+
+@pytest.fixture
+def site():
+    ids = {"soc_entity": "sensor.level", "reserve_soc_entity": "number.backup"}
+    manager = SimpleNamespace(
+        model_enabled=True, enabled=True, forced=False, tariff_enabled=False,
+        tariff_start=time(23), tariff_end=time(7), tariff_days={6, 0, 1, 2, 3},
+        params={"export_target": 9300.0}, setting=ids.get)
+    level = SimpleNamespace(state="40", attributes={"unit_of_measurement": "%"}, last_reported=NOW)
+    reserve = SimpleNamespace(state="20", attributes={"unit_of_measurement": "%"})
+    hass = SimpleNamespace(
+        states={"sensor.level": level, "number.backup": reserve},
+        config=SimpleNamespace(time_zone=str(TZ)), async_create_task=asyncio.create_task,
+        async_add_executor_job=AsyncMock(side_effect=lambda fn, *args: fn(*args)), data={})
+    profiles = {}
+    for n in range(4):
+        day = NOW.date() + timedelta(days=n)
+        profiles[day.isoformat()] = forecast(day, lambda h: 16000 if 8 <= h < 15 else 0)
+    co = SimpleNamespace(
+        hass=hass, config={"balance": {}}, entry=SimpleNamespace(entry_id="station"),
+        tz=TZ, data={"power_profiles_by_date": profiles, "weather_updated_at": NOW.isoformat()},
+        weather_error=None, async_add_listener=Mock(return_value=Mock()))
+    hass.data.update(solar_yield_forecast={"station": co}, sungrow_grid_pid={"sem": manager})
+    planner = DailyPlanner(co)
+    with patch("solar_yield_forecast.planner.datetime", wraps=datetime) as clock:
+        clock.now.return_value = NOW
+        yield SimpleNamespace(co=co, manager=manager, level=level, reserve=reserve, clock=clock,
+                              planner=planner, points=profiles[NOW.date().isoformat()])
+    planner.stop()
+
+
+def test_autonomous_plan_separate_from_advisor_and_fast_reads(site):
+    async def run():
+        p = site.planner
+        p.start()
+        assert p.control_reason == "pending" and p.sem_plan(site.manager) is None
+        await asyncio.gather(p._task, p._sem_task)
+        assert p.sem_manager() is site.manager
+        assert p.control_reason == "active"
+        offer = p.sem_plan(site.manager)
+        assert offer["version"] == 1 and offer["source"] == "station"
+        assert offer["date"] == "2026-12-31" and offer["issued_at"] == NOW.timestamp()
+        assert offer["expires_at"] == NOW.timestamp() + 1800
+        assert offer["reserve_pct"] == 20 and offer["soc_pct"] == 40
+        assert type(offer["baseline_w"]) is int and offer["baseline_w"] == 9300
+        assert type(offer["target_w"]) is int and offer["target_w"] in (9300, 0, 7500, 11200, 15000)
+        assert (offer["target_w"] == 9300) == (offer["gain"] == 0)
+        assert p.control_plan["control"] and "control" not in p.plan
+        assert p.control_plan["days"][2]["date"] == "2027-01-02"
+        for day in p.control_plan["days"]:
+            assert not day["sell"] and not day["morning_slots"]
+            assert day["morning_kwh"] == day["grid_kwh"] == 0 and not day["hold"]
+        task = p._sem_task
+        for _ in range(5):
+            assert p.sem_plan(site.manager) == offer and p.sem_plan(object()) is None
+            p.request_sem_plan()
+            assert p._sem_task is task
+        assert site.co.hass.async_add_executor_job.await_count == 2
+        site.manager.model_enabled = False
+        assert p.control_reason == "disabled" and p.control_plan is None
+        p.request_sem_plan()
+        site.manager.model_enabled = True
+        assert p.sem_plan(site.manager) is None
+        p.request_sem_plan()
+        await p._sem_task
+        assert p.sem_plan(site.manager)
+        p.stop()
+        assert p.sem_plan(site.manager) is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change,reason", [
+    (lambda s: setattr(s.manager, "enabled", False), "disabled"),
+    (lambda s: setattr(s.manager, "forced", True), "disabled"),
+    (lambda s: s.co.hass.data["solar_yield_forecast"].update(other=s.co), "binding"),
+    (lambda s: s.co.hass.data["sungrow_grid_pid"].update(other=s.manager), "binding"),
+    (lambda s: s.co.config["balance"].update(soc_sensor="sensor.alternate"), "binding"),
+    (lambda s: s.co.config["balance"].update(reserve_sensor="number.other"), "binding"),
+    (lambda s: setattr(s.level, "state", "NaN"), "battery"),
+    (lambda s: setattr(s.level, "last_reported", NOW - timedelta(seconds=601)), "battery"),
+    (lambda s: setattr(s.reserve, "state", "42"), "battery"),
+    (lambda s: setattr(s.reserve, "state", "unavailable"), "battery"),
+    (lambda s: setattr(s.co, "weather_error", "offline"), "weather"),
+    (lambda s: setattr(s.co, "last_update_success", False), "weather"),
+    (lambda s: s.co.data.update(weather_updated_at=(NOW - timedelta(minutes=30)).isoformat()), "weather"),
+    (lambda s: s.points.pop(), "weather"),
+    (lambda s: s.points[36].update(power_w=float("nan")), "weather"),
+    (lambda s: s.points[36].update(power_w=99), "night"),
+    (lambda s: setattr(s.manager, "tariff_end", time(8)), "tariff"),
+    (lambda s: setattr(s.co.hass.config, "time_zone", "UTC"), "tariff"),
+    (lambda s: s.manager.params.update(export_target=9301), "target"),
+    (lambda s: s.manager.params.update(export_target=15100), "target"),
+    (lambda s: s.manager.params.update(export_target=5000), "pending"),
+    (lambda s: setattr(s.manager, "tariff_enabled", True), "pending"),
+    (lambda s: setattr(s.reserve, "state", "25"), "pending"),
+    (lambda s: setattr(s.level, "state", "45"), "pending"),
+])
+def test_existing_offer_rechecked_on_each_read(site, change, reason):
+    async def run():
+        p = site.planner
+        p.request_sem_plan()
+        await p._sem_task
+        assert p.sem_plan(site.manager)
+        change(site)
+        assert p.sem_plan(site.manager) is None and p.control_plan is None
+        assert p.control_reason == reason
+
+    asyncio.run(run())
+
+
+def test_refresh_after_weather_or_soc_deviation_and_expiry_at_dusk(site):
+    async def run():
+        p = site.planner
+        p.request_sem_plan()
+        await p._sem_task
+        task = p._sem_task
+        now = NOW + timedelta(minutes=1)
+        site.clock.now.return_value = now
+        site.level.state = "43"
+        p.request_sem_plan()
+        assert p._sem_task is not task
+        assert p.sem_plan(site.manager)  # Small drift does not suspend control.
+        await p._sem_task
+        assert p.sem_plan(site.manager)["soc_pct"] == 43
+        site.points[37]["power_w"] = 0
+        site.co.data["weather_updated_at"] = now.isoformat()
+        p.check()
+        await asyncio.gather(p._task, p._sem_task)
+        assert p.sem_plan(site.manager)["expires_at"] == NOW.replace(minute=15).timestamp()
+        site.clock.now.return_value = NOW.replace(minute=15)
+        assert p.sem_plan(site.manager) is None and p.control_reason == "night"
+
+    asyncio.run(run())
+
+
+def test_job_failure_invalidates_old_offer_and_retries_are_bounded(site):
+    async def run():
+        p = site.planner
+        p.request_sem_plan()
+        await p._sem_task
+        assert p.sem_plan(site.manager)
+        site.manager.tariff_enabled = True
+        site.co.hass.async_add_executor_job.side_effect = ValueError("missing data")
+        p.request_sem_plan()
+        await p._sem_task
+        assert p.control_reason == "error" and p.sem_plan(site.manager) is None
+        task = p._sem_task
+        p.request_sem_plan()
+        assert p._sem_task is task
+
+    asyncio.run(run())
+
+
+def test_sem_dispatch_keeps_absolute_export_watts_and_original_tariff_switch():
+    rows = [(20, 5, 1, False, 720), (0, 3, 1, True, 1400)]
+    opts = options(inverter=16, wear=.3)
+    held = _dispatch(rows, opts, RATES, 20, 7, False, control=(9300, True))
+    assert held["export_kwh"] == pytest.approx(9.3)
+    assert held["energy"] == pytest.approx(25.7)
+    assert held["import_kwh"] == 3 and held["grid_kwh"] == 0
+    used = _dispatch(rows, opts, RATES, 20, 6, False, control=(9300, False))
+    assert used["energy"] == pytest.approx(22.7) and used["import_kwh"] == 0
+
+
+def test_real_baseline_threshold_and_reduced_target():
+    # Existing SEM exports energy in the morning. With an expensive evening
+    # the planner can instead keep the solar surplus to avoid imports.
+    points = forecast(NOW.date(), lambda h: 6000 if 9 <= h < 11 else 0)
+    profiles = {NOW.date().isoformat(): points}
+    inputs = {"live_soc": 20}
+    for threshold, target in ((5, 0), (5000, 9300)):
+        opts = options(load=38, switch_threshold=threshold, rates={"2026-12-01": {"day": 2}})
+        day = calculate(NOW, profiles, opts, inputs, sem=(9300, False))["days"][0]
+        assert day["baseline_w"] == 9300 and day["target_w"] == target
+        assert day["held"] == (target == 9300)
+        assert day["soc_trace"][-1][1] == pytest.approx(day["end_pct"])
+        assert day["delta"] > 1
+
+
+def test_off_during_refresh_discards_inflight_result_and_on_uses_new_inputs(site):
+    async def run():
+        entered = asyncio.Event()
+
+        async def slow_job(*args):
+            entered.set()
+            await asyncio.Event().wait()
+
+        p = site.planner
+        executor = site.co.hass.async_add_executor_job
+        executor.side_effect = slow_job
+        p.request_sem_plan()
+        await entered.wait()
+        old = p._sem_task
+        site.manager.model_enabled = False
+        p.request_sem_plan()
+        executor.side_effect = lambda fn, *args: fn(*args)
+        site.manager.model_enabled = True
+        site.level.state = "51"
+        p.request_sem_plan()
+        await p._sem_task
+        assert old.cancelled()
+        assert p.sem_plan(site.manager)["soc_pct"] == 51
+
+    asyncio.run(run())
+
+
+def test_unverified_future_schedule_ends_horizon_and_missing_timestamp_fails_closed(site):
+    async def run():
+        p = site.planner
+        site.co.config["balance"]["schedules"] = {"2027-01-01": {"start": 22}}
+        p.request_sem_plan()
+        await p._sem_task
+        assert [d["date"] for d in p.control_plan["days"]] == ["2026-12-31"]
+        site.points[66].pop("time")
+        site.co.data["weather_updated_at"] = (NOW - timedelta(seconds=1)).isoformat()
+        p.request_sem_plan()
+        await p._sem_task
+        assert p.sem_plan(site.manager) is None and p.control_reason == "weather"
+
+    asyncio.run(run())
+
+
+def test_weather_outage_does_not_revive_an_old_offer(site):
+    async def run():
+        p = site.planner
+        p.request_sem_plan()
+        await p._sem_task
+        assert p.sem_plan(site.manager)
+        site.co.weather_error = {"message": "offline"}
+        p.check()
+        assert p.control_reason == "weather" and p.sem_plan(site.manager) is None
+        site.co.weather_error = None
+        site.co.data["weather_status"] = "stale"
+        assert p.control_reason == "weather"
+        now = NOW + timedelta(minutes=11)
+        site.clock.now.return_value = now
+        site.co.data.update(weather_updated_at=now.isoformat(), weather_status="fresh")
+        p.request_sem_plan()
+        assert p.control_reason == "battery"  # No fresh SOC yet.
+        site.level.last_reported = now
+        site.level.state = "47"
+        assert p.control_reason == "pending" and p.sem_plan(site.manager) is None
+        p.request_sem_plan()
+        await p._sem_task
+        assert p.sem_plan(site.manager)["issued_at"] == now.timestamp()
+        assert p.sem_plan(site.manager)["soc_pct"] == 47
+
+    asyncio.run(run())

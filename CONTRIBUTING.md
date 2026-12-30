@@ -94,3 +94,9 @@ On Python 3.13 with the 2026.2 HA test plugin, run the isolated unittest cases i
 python -m pytest --asyncio-mode=auto -q .ha-runtime-tests --ignore=.ha-runtime-tests/test_recorder_units.py
 python -m unittest discover -s .ha-runtime-tests -p test_recorder_units.py
 ```
+
+### 1.21.0 · Model control / Управление по модели / בקרה לפי המודל
+
+- Test single-site pairing, explicit activation, background refresh, expiry, drift, manual edits and recovery using synthetic telemetry. Keep the switch outside the sandbox. Verify OFF never changes SEM through report navigation.
+- На тестовых данных проверьте привязку одной станции, явное включение, пересчёт, истечение плана, отклонение заряда, ручные изменения и восстановление. Переключатель остаётся за пределами изолированного отчёта. Навигация не включает управление.
+- בדקו בנתונים מדומים שיוך יחיד, הפעלה מפורשת, עדכון, תפוגה, סטיית טעינה, שינוי ידני ושחזור. השאירו את המתג מחוץ לדוח המבודד. ניווט אינו מפעיל בקרה.

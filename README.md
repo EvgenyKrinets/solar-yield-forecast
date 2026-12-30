@@ -4,49 +4,43 @@
 
 ![Solar Yield Forecast](assets/solar-yield-forecast-hero.webp)
 
-## Solar Yield Forecast 1.20.0
+## Solar Yield Forecast 1.21.0
 
 ### Русский
 
-В **Оптимизации** выберите текущий месяц. Над месячным рейтингом появится **План на ближайшие дни**. Модель выбирает режим на каждый день с учётом следующих дней. Она использует 15-минутный прогноз от текущего времени до конца третьего календарного дня. При пропусках план сокращается. Без прогноза на сегодня оперативной рекомендации нет.
+В **Обзоре** появился переход **Батарея сегодня**. В **Оптимизации** выберите текущий месяц. Сначала видны решение, прогноз выработки по дням и график заряда до полуночи. Минимум показывает, сколько может остаться в батарее. Специально разряжать её до этой отметки не требуется. Расход на дом, утренняя продажа и её расчётная выгода показаны отдельно. Месячные сценарии открываются по нажатию.
 
-- В Home Assistant откройте **Solar Yield Forecast → Настроить → Оптимизатор**. Если установлен один Sungrow Energy Manager (SEM), интеграция читает из него резерв и текущий заряд (SOC). Каждый источник можно выбрать вручную. Без SEM интеграция ищет единственный параметр **Battery Reserved SoC for Backup**. Ручной резерв 20% по умолчанию применяется только при отсутствии источников.
-- При недоступном или неоднозначном источнике резерва модель блокирует разряд и скрывает оперативную рекомендацию и подсказки SEM. Проверьте привязку резерва в «Оптимизаторе».
-- Без показаний SOC план начинается с нижней границы. Если полезная ёмкость требует большего резерва, действует более высокий минимум. При заряде ниже него модель направляет солнечные излишки на восстановление резерва и исключает разряд до его восстановления.
-- Модель использует почасовую нагрузку дома по счётчикам, при пропусках — средние за последние 28 завершённых дней, затем заданную нагрузку. Заряд переходит между месяцами. Выгода учитывает износ и изменение запаса энергии.
-- При известном резерве модель ранжирует 14 вариантов. Если выигрыш не превышает месячный порог (по умолчанию 5 ₪), модель рекомендует сохранить выбранный режим. Лидера можно проверить и при небольшом выигрыше. Для суточной рекомендации порог делится на число дней в месяце.
+**Управление по модели** по умолчанию выключено. Для пробного запуска обновите [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) до 4.4.0 и Solar Yield Forecast до 1.21.0 через HACS. Перезапустите Home Assistant и обновите страницу. Сохраните существующие записи интеграций.
 
-План носит рекомендательный характер. Интеграция не меняет работу инвертора, настройки SEM и показания счётчиков. Резерв модели не гарантирует запас энергии при отключении сети.
+1. Проверьте в SEM резерв, датчики заряда и экспорта, штатную цель и включите **Контроль экспорта** (Grid Target). Проверьте лимит экспорта и расписание скидки в Solar. Нужен один экземпляр каждой интеграции с общими датчиками, часовым поясом и расписанием.
+2. Администратор может включить тумблер в **Оптимизации** или SEM. При **ON** SEM временно использует дневную цель экспорта по прогнозу. Ноль даёт приоритет заряду от солнца. Настройка ограничивает приоритет экспорта перед зарядом, а физический лимит остаётся в инверторе. Модель не запускает заряд от сети или продажу из батареи. Новые утренние продажи заблокированы до **OFF**, даже на паузе. Уже начавшийся сеанс завершает SEM.
+3. При **OFF** действуют обычные настройки SEM. Ручная смена штатной цели также отключает модель. После перезапуска сохраняется выбор пользователя. Для работы нужен свежий план. При потере данных проверьте причину паузы и дождитесь подтверждения восстановления в SEM.
 
-**Обновление.** Установите 1.20.0 через HACS, перезапустите Home Assistant и обновите страницу. Сохраните существующую запись интеграции. При ручной установке замените папку интеграции целиком и отдельно установленную копию карточки, если она есть.
+Прогноз использует Open-Meteo, параметры панелей, историю станции, нагрузку дома, тарифы, норматив, резерв, КПД и износ. Активный план пересчитывается в фоне с обновлением прогноза или изменением заряда. Горизонт до трёх дней. Выгода в ₪ оценивается относительно вашей цели SEM на выбранный день. Суммы за пересекающиеся периоды не складываются. Подтвердить экономию можно только по фактическим данным.
 
 ### English
 
-Open **Optimization** for the current month. The **Daily forecast plan** above the monthly ranking picks a strategy for each day, accounting for the days ahead. It uses the 15-minute forecast from now through the end of the third calendar day. A gap shortens the plan. Without today’s forecast there is no short-term recommendation.
+Open **Battery today** on **Overview** or select the current month in **Optimization**. See the decision, daily solar outlook and charge curve to midnight. The forecast low is an estimate. There is no need to discharge to that point. Expand the breakdown to separate household demand, morning export and the modeled benefit of that sale. Monthly scenarios remain advisory.
 
-- Open **Solar Yield Forecast → Configure → Optimizer** in Home Assistant. A single Sungrow Energy Manager (SEM) supplies the reserve and current state of charge (SOC). You can override either source. Without SEM, the integration looks for a single **Battery Reserved SoC for Backup** setting. The manual reserve defaults to 20% and applies only when no source is configured or detected.
-- When the reserve source is unavailable or ambiguous, the model blocks discharge and hides the daily recommendation and SEM suggestions. Check the reserve selection in **Optimizer**.
-- Without a valid SOC reading, the plan starts at the reserve. A stricter usable capacity limit takes precedence. Below that minimum the model prioritizes surplus solar charging and blocks discharge until the reserve recovers.
-- The model derives hourly household demand from meters. Gaps use hourly averages from up to 28 completed days, then the configured load. Battery energy carries across months. Modeled benefit includes wear and the change in stored energy.
-- With a known reserve the model ranks 14 scenarios. If the gain is at or below the monthly threshold (₪5 by default), the model suggests keeping the selected mode. You can still simulate the leader. The daily threshold is the monthly amount divided by the number of days in that month.
+**Model control** defaults to **OFF**. Update [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) to 4.4.0 and Solar Yield Forecast to 1.21.0 in HACS. Restart Home Assistant and refresh the page. Keep both entries.
 
-The plan is advisory. It leaves the inverter, SEM settings and meter readings unchanged. The modeled reserve cannot guarantee backup power during an outage.
+1. Verify reserve, SOC, export readings and the normal SEM target. Enable **Grid Target**. Check the Solar export cap and discount hours. Pair one entry of each integration with matching sensors, time zone and schedule.
+2. An administrator can switch **ON** in **Optimization** or SEM. SEM temporarily adjusts the daytime export target. Zero prioritizes solar charging. The inverter retains its physical limit. The model cannot initiate grid charging or battery sales. New morning sales are blocked until **OFF**, even while paused. SEM finishes any existing session.
+3. **OFF** returns control to your normal SEM settings. Editing the normal export target also turns the model off. Your choice survives a restart. A fresh plan is required. Check the pause reason and verify recovery in SEM after data loss.
 
-**Update.** Install 1.20.0 in HACS, restart Home Assistant and refresh the page. Keep the existing integration entry. For manual installations, replace the entire integration folder and any separately installed copy of the card.
+Inputs include Open-Meteo, panel geometry, station history, household load, tariffs, export quota, reserve, efficiency and wear. Forecast and charge changes trigger background updates. Estimated gains in ₪ compare the selected day with your SEM target over a horizon of up to three days. Do not add overlapping estimates. Only measurements can confirm savings.
 
 ### עברית
 
-במסך **מיטוב** בחרו את החודש הנוכחי. מעל הדירוג החודשי מוצגת **תוכנית לימים הקרובים**. המודל בוחר אסטרטגיה לכל יום תוך התחשבות בימים הבאים. התכנון מבוסס על תחזית במרווחים של רבע שעה, מעכשיו ועד סוף היום הקלנדרי השלישי. פער בתחזית מקצר את התוכנית. ללא תחזית להיום אין המלצה לטווח הקצר.
+במסך **סקירה** לחצו על **הסוללה היום** או בחרו בחודש הנוכחי במסך **מיטוב**. תחילה מוצגים ההחלטה, תחזית הייצור לפי יום וגרף הטעינה עד חצות. המינימום הוא תחזית ואין צורך לפרוק את הסוללה עד אליו. בפירוט מוצגות בנפרד צריכת הבית, מכירת הבוקר והתועלת הצפויה ממנה. התרחישים החודשיים מיועדים להשוואה בלבד.
 
-- בהגדרות האינטגרציה Solar Yield Forecast ב־Home Assistant פתחו את **מיטוב**. אם קיימת התקנה יחידה של Sungrow Energy Manager (SEM), המערכת קוראת ממנה את הרזרבה ואת מצב הטעינה הנוכחי (SOC). אפשר לבחור כל מקור בנפרד. ללא SEM מתבצע חיפוש של הגדרה יחידה בשם **Battery Reserved SoC for Backup**. הרזרבה הידנית, שברירת המחדל שלה היא 20%, חלה רק בהיעדר מקור מוגדר או מזוהה.
-- אם מקור הרזרבה אינו זמין או שיש כמה מקורות אפשריים, המודל מונע פריקה ומסתיר את ההמלצה היומית ואת ההצעות להגדרת SEM. בדקו את בחירת מקור הרזרבה במסך **מיטוב**.
-- כשאין קריאת טעינה תקינה, התכנון מתחיל בגבול התחתון. אם הקיבולת השימושית מחייבת רזרבה גבוהה יותר, הסף הגבוה קובע. כשהטעינה נמוכה ממנו המודל נותן עדיפות לטעינה מעודפי ייצור סולארי ומונע פריקה עד להשלמת הרזרבה.
-- המודל מחשב את צריכת הבית לפי קריאות שעתיות של המונים. להשלמת פערים הוא משתמש בממוצעים של עד 28 ימים מלאים ואחר כך בנתוני הצריכה שהוגדרו. יתרת האנרגיה עוברת מחודש לחודש. חישוב התועלת כולל בלאי ושינויים באנרגיה האגורה.
-- כשהרזרבה ידועה המודל מדרג 14 תרחישים. כשהתוספת לתועלת אינה עולה על הסף החודשי (5 ₪ כברירת מחדל), המודל ממליץ להישאר במצב שנבחר. עדיין אפשר לבדוק את התרחיש המוביל. הסף היומי הוא הסכום החודשי חלקי מספר הימים באותו חודש.
+**בקרה לפי המודל** כבויה כברירת מחדל. עדכנו דרך HACS את [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) לגרסה 4.4.0 ואת Solar Yield Forecast לגרסה 1.21.0. הפעילו מחדש את Home Assistant ורעננו את הדף. שמרו את רשומות האינטגרציות הקיימות.
 
-התוכנית היא המלצה בלבד. פעולת הממיר, הגדרות SEM וקריאות המונים נשארות ללא שינוי. הרזרבה במודל אינה מבטיחה גיבוי בהפסקת חשמל.
+1. בדקו ב־SEM את הרזרבה, חיישני הטעינה והיצוא ואת היעד הרגיל. הפעילו **Grid Target**. בדקו את מגבלת היצוא ושעות ההנחה ב־Solar. דרושה התקנה אחת מכל אינטגרציה עם אותם חיישנים, אזור זמן ולוח הנחה.
+2. מנהל יכול להפעיל **ON** במסך **מיטוב** או ב־SEM. המערכת מתאימה זמנית את יעד היצוא בשעות היום. אפס נותן עדיפות לטעינה מהשמש. מגבלת הממיר נשמרת. המודל אינו מפעיל טעינה מהרשת או מכירה מהסוללה. מכירות בוקר חדשות חסומות עד **OFF**, גם בהשהיה. SEM מסיים פעולה שכבר החלה.
+3. **OFF** מחזיר את הגדרות SEM הרגילות. גם שינוי ידני של יעד היצוא מכבה את המודל. הבחירה נשמרת לאחר הפעלה מחדש. נדרשת תוכנית עדכנית. אם חסרים נתונים בדקו את סיבת ההשהיה ואת אישור השחזור ב־SEM.
 
-**עדכון.** התקינו את גרסה 1.20.0 דרך HACS, הפעילו מחדש את Home Assistant ורעננו את הדף. שמרו את רשומת האינטגרציה הקיימת. בהתקנה ידנית החליפו את כל תיקיית האינטגרציה וגם את עותק הכרטיס אם הותקן בנפרד.
+התחזית מתחשבת בנתוני Open-Meteo, בכיווני הפאנלים, בהיסטוריה, בצריכת הבית, בתעריפים, במכסה, ברזרבה, בנצילות ובבלאי. התוכנית מתעדכנת ברקע עם שינוי בתחזית או בטעינה. התועלת בשקלים מחושבת ביחס ליעד SEM הרגיל ביום שנבחר, לתקופה של עד שלושה ימים. אין לחבר אומדנים חופפים. החיסכון בפועל דורש אימות במדידות.
 
 ## Интерфейс / Screenshots / צילומי מסך
 
@@ -72,13 +66,46 @@ The plan is advisory. It leaves the inverter, SEM settings and meter readings un
 
 **HE** — במסך **כספים** פתחו את **השוואה לחשבון**. יש לשוניות נפרדות למכירה ולרכישה. לאחר עדכון דרך HACS הפעילו מחדש את Home Assistant ורעננו את הדף. בדקו תעריפים וימי תחילת ההנחה. החישוב לפי יום תחילת הלילה חל על מדידות ותחזיות. הקריאות והשוואות המכירה נשמרות.
 
-## План на ближайшие дни
+## План батареи
+
+**Русский**
+
+На вкладках дней указана прогнозная выработка. Сегодня учитывается остаток дня. Для выбранного дня график показывает заряд от начала расчёта до полуночи. Пунктир обозначает действующую нижнюю границу с учётом резерва для дома и полезной ёмкости. Минимум показывает самую низкую расчётную точку. Специально достигать её не нужно. Дом может израсходовать энергию до резерва даже без продажи из батареи.
+
+В разделе **Почему так и сколько это даёт** отдельно показано, сколько энергии батарея отдаст дому и сколько уйдёт в сеть. Если план включает утреннюю продажу, её эффект рассчитывается в сравнении с тем же режимом без этой продажи. У обоих вариантов одинаковый начальный заряд. Оставшиеся дни рассчитываются заново. Разница учитывает выручку, норматив, покупки, потери, износ и изменение стоимости оставшегося заряда. Общая прибавка от смены плана уже включает эффект продажи. Складывать их нельзя. Сумма ниже порога относится к отклонённому варианту.
+
+**На чём основан прогноз** показывает источники данных. В **Сравнить дни** находятся подробные показатели. Для сравнения одного режима на весь месяц откройте **Сценарии на месяц**. В **Обзоре** годовая таблица раскрывается по кнопке **Баланс по месяцам**. Если открыта старая версия отчёта, недоступные значения обозначены прочерком, отсутствующая кривая не дорисовывается.
+
+**English**
+
+Day buttons show forecast generation, including only the remaining hours today. The chart shows charge through midnight. Its dashed line marks the effective floor. The predicted low is an outcome, never a discharge target. Household demand alone can bring the battery to the reserve. **Why this plan and what it saves** separates household use from morning exports. The sale estimate compares the same mode and starting charge with and without that morning sale. Later days are re-optimized in each case, including export targets, purchases, losses, wear and remaining energy value. The whole-plan gain includes the sale effect. Do not add the figures or sum overlapping horizons. Below-threshold gains refer to rejected alternatives. **Forecast inputs** explains the sources. Expand **Compare days**, **Monthly simulations** or **Monthly balance** for details. Older responses may lack the curve or an estimate.
+
+**עברית**
+
+כפתורי הימים מציגים ייצור צפוי, והיום נכללות רק השעות שנותרו. הגרף מציג את הטעינה עד חצות. הקו המקווקו מציין את הסף התחתון בפועל בחישוב. המינימום הוא תחזית בלבד. גם צריכת הבית לבדה יכולה להביא את הסוללה לרזרבה. **למה זה כדאי וכמה חוסכים** מפריד בין אספקה לבית למכירת בוקר. שווי המכירה נמדד מול אותו מצב ואותה טעינה התחלתית ללא המכירה. לכל חלופה מחושבים הימים הבאים מחדש, כולל יעד היצוא, הרכישות, ההפסדים, הבלאי ושווי היתרה. התועלת הכוללת כבר כוללת את השפעת המכירה. אין לחבר סכומים לתקופות חופפות. רווח שמתחת לסף שייך לחלופה שנדחתה. **על מה מבוססת התחזית** מציג את מקורות הנתונים. לפרטים פתחו את **השוואה בין הימים**, **תרחישים חודשיים** או **מאזן חודשי**. בדוח ישן ייתכן שחסרים גרף או אומדן.
+
+### Управление по модели
+
+Тумблер доступен администраторам в разделе **Оптимизация** текущего года при однозначной привязке к SEM 4.4.0. Панель получает идентификатор переключателя из SEM. Тот же режим доступен в самом SEM. Без совместимой интеграции доступен прогноз. Переключение вкладки, смена дня, обновление страницы и открытие отчёта не включают управление.
+
+| Что видно | Что делает система |
+|---|---|
+| OFF | SEM работает со своими параметрами, в том числе расписанием утреннего разряда, если оно включено. Месячные и суточные расчёты остаются подсказками. |
+| ON и дневная цель | SEM регулирует разрешённую мощность заряда штатным регулятором. Цель экспорта может быть выше или ниже штатной в пределах лимита, заданного в Solar, и 17 кВт. Ноль даёт приоритет батарее после питания дома. Настройка резерва, расписание и сохранённая цель SEM не перезаписываются. |
+| ON и пауза | Ночью, при расхождениях в настройках и пропусках данных временная цель снимается. Новые утренние запуски заблокированы. Включённая ранее продажа завершается по правилам SEM. Для возврата к обычному расписанию выберите OFF. |
+| Восстановление или ошибка | Проверьте в SEM подтверждение возврата мощности заряда. При недоступности устройства восстановление может занять время. |
+
+Решения принимаются в Home Assistant без открытой панели. План строится с шагом 15 минут до конца третьего дня при непрерывном прогнозе. Для исполнения нужна свежая погода и действующее предложение сроком до 30 минут. SEM проверяет показания экспорта не старше 30 секунд и SOC не старше 10 минут. Статический параметр резерва сверяется при каждом выборе. При отклонении заряда от прогноза на 2 процентных пункта запрашивается пересчёт, при 5 старый план уже не применяется.
+
+В автоматическом режиме расчёт сравнивает вашу цель, приоритет батареи и варианты около 50%, 75% и 100% допустимой цели с шагом 100 Вт. Смена возможна, когда дополнительная выгода превышает месячный порог, делённый на число дней месяца. Дневная оценка сравнивает выбор с вашей обычной целью на этот день. В обоих случаях модель заново выбирает дальнейшие дни. Будущие дни пока прогнозные. План не задаёт целевой разряд и не гарантирует резерв при аварии.
+
+### Период расчёта при выключенном управлении
 
 В **Оптимизации** выберите текущий год и месяц. В верхней карточке показан план от текущего времени. Ниже можно сравнить режимы на весь месяц. Эти два расчёта отвечают на разные вопросы. Например, при низком заряде сегодня выгоднее накопить энергию к вечеру, даже если в среднем за месяц выгоднее продавать избыток.
 
 - **Срок плана.** При первом успешном обновлении прогноза в новые местные сутки интеграция строит план в фоне. Запрос отчёта обновляет расчёт. Сегодня учитывается только оставшееся время, дальше — до двух следующих календарных дней подряд. Пропуск в 15-минутном прогнозе прерывает план. При отсутствии прогноза на сегодня месячное сравнение доступно отдельно.
 - **Тарифы и норматив.** На каждой дате действуют свои цены и расписание скидки. Если известен экспорт за все завершённые часы с начала месяца, в расчёт входит пропорциональная времени часть оставшегося норматива. При неполных данных берётся доля месячного норматива по времени. Для следующего месяца доля считается отдельно.
-- **Смена режима.** Модель сравнивает последовательности режимов с переносом заряда на следующий день. Исходный режим берётся из предыдущей рекомендации модели, при её отсутствии используется самопотребление. В разделе **Почему выбран этот план** выигрыш рассчитывается за весь оставшийся период по сравнению с сохранением исходного режима без утренней продажи. Действующий режим SEM и инвертора не участвует в выборе исходного режима модели. Для месяца из 30 дней суточный порог равен 5 / 30 ≈ 0,17 ₪. Модель предложит смену при выигрыше выше этого порога.
+- **Смена режима.** Модель сравнивает последовательности режимов с переносом заряда на следующий день. Исходный режим берётся из предыдущей рекомендации модели, при её отсутствии используется самопотребление. В разделе **Почему так и сколько это даёт** выигрыш рассчитывается за весь оставшийся период по сравнению с сохранением исходного режима без утренней продажи. Действующий режим SEM и инвертора не участвует в выборе исходного режима модели. Для месяца из 30 дней суточный порог равен 5 / 30 ≈ 0,17 ₪. Модель предложит смену при выигрыше выше этого порога.
 
 ### Резерв батареи и порог смены стратегии
 
@@ -91,7 +118,7 @@ The plan is advisory. It leaves the inverter, SEM settings and meter readings un
 | Резерв Sungrow для аварийного питания | Необязательная сущность `number`, `sensor` или `input_number` в % | Явная привязка параметра резерва имеет приоритет над автоматическим поиском. |
 | Текущий заряд батареи (SOC) | Необязательный `sensor` в % | Задаёт старт плана на ближайшие дни. Если поле пустое, используется датчик единственного SEM. |
 | Резерв без Sungrow, % | 0–100%, исходно 20% | Применяется только при отсутствии явной привязки, SEM и автоматически найденного параметра резерва. |
-| Минимальная выгода для смены стратегии за месяц | 0–10 000 ₪, исходно 5 ₪ | Порог действует на рекомендацию. Ноль позволяет рекомендовать смену при любом положительном выигрыше. Весь рейтинг доступен при любом пороге. |
+| Минимальная выгода для смены стратегии за месяц | 0–10 000 ₪, исходно 5 ₪ | Порог влияет на рекомендацию и выбор временной цели. Ноль позволяет рекомендовать смену при любом положительном выигрыше. Весь рейтинг доступен при любом пороге. |
 
 #### Как определяется резерв Sungrow
 
@@ -112,7 +139,7 @@ The plan is advisory. It leaves the inverter, SEM settings and meter readings un
 
 Для будущих часов и пропусков используется средняя нагрузка в тот же местный час за предыдущие 28 завершённых дней. Для прошлых месяцев берутся дни до начала соответствующего месяца. В выборку входят дни с данными минимум за 18 разных часов. Нужно не менее семи таких дней и не менее 18 часов суток, для каждого из которых есть показания хотя бы за три дня. При переходе на зимнее время две записи одного часа усредняются за эту дату. При недостатке данных для профиля или конкретного часа модель использует заданную суточную нагрузку и нагрузку в полдень. Пропуски в показаниях для сверки со счётом остаются пропусками.
 
-**English.** In **Optimization**, select the current month. The plan refreshes in the background on the first successful forecast update of a new local day and on report requests. It covers the remaining part of today and up to two consecutive days. Each date uses its own rates and discount schedule. With complete export readings since the start of the month, the plan prorates the remaining target. Otherwise it uses a time share of the monthly target. A new month has its own target. Open **Why this plan** for the gain over the remaining horizon versus keeping the previous model recommendation, or self-consumption, without morning export. It does not assume the SEM operating mode.
+**English.** In **Optimization**, select the current month. The plan refreshes in the background on the first successful forecast update of a new local day and on report requests. It covers the remaining part of today and up to two consecutive days. Each date uses its own rates and discount schedule. With complete export readings since the start of the month, the plan prorates the remaining target. Otherwise it uses a time share of the monthly target. A new month has its own target. Open **Why this plan and what it saves** for the gain over the remaining horizon versus keeping the previous model recommendation, or self-consumption, without morning export. It does not assume the SEM operating mode.
 
 Under **Configure → Optimizer**, select a reserve entity (`number`, `sensor` or `input_number` in %) to override automatic detection. Clear the field and confirm to restore it. Otherwise, a single SEM installation supplies `reserve_soc_entity`. Without SEM the integration looks for one `number` or `sensor` named **Battery Reserved SoC for Backup**. Only when no source exists does the manual reserve apply (0–100%, default 20%). An unreadable source or ambiguous matches without an explicit selection block modeled discharge. A protective 100% floor applies to the model. **Home reserve unknown** replaces the daily plan, ranking and SEM suggestions. Check the source in **Rates & parameters**, verify the unit and refresh the report.
 
@@ -120,7 +147,7 @@ The minimum energy is the greater of the reserve share of rated capacity and rat
 
 Hourly household use equals PV + imports + discharge − exports − charge. Missing and future hours use averages by local hour over the preceding 28 complete days. For historical months the window ends before the month starts. At least seven days with 18 usable hours each and 18 hourly averages with three dates each are required. The configured daily and midday loads cover missing hours or insufficient history. Estimated values never fill gaps in bill reconciliation.
 
-**עברית.** במסך **מיטוב** בחרו את החודש הנוכחי. התוכנית מתעדכנת ברקע בעדכון התחזית התקין הראשון של יום מקומי חדש וגם בעת בקשת הדוח. היא מכסה את יתרת היום ועד יומיים רצופים אחריו. המחירים ושעות ההנחה נקבעים לכל תאריך בנפרד. כשיש נתוני יצוא מלאים מתחילת החודש, התכנון כולל חלק יחסי מיתרת היעד לפי משך התוכנית. אחרת הוא כולל חלק יחסי מהיעד החודשי המלא. בחודש חדש חל יעד נפרד. פתחו את **למה נבחרה התוכנית** כדי לראות את התוספת לתועלת בכל התקופה שנותרה לעומת שמירת ההמלצה הקודמת של המודל או צריכה עצמית, ללא מכירה בבוקר. המודל אינו מניח מהו המצב הפעיל ב־SEM.
+**עברית.** במסך **מיטוב** בחרו את החודש הנוכחי. התוכנית מתעדכנת ברקע בעדכון התחזית התקין הראשון של יום מקומי חדש וגם בעת בקשת הדוח. היא מכסה את יתרת היום ועד יומיים רצופים אחריו. המחירים ושעות ההנחה נקבעים לכל תאריך בנפרד. כשיש נתוני יצוא מלאים מתחילת החודש, התכנון כולל חלק יחסי מיתרת היעד לפי משך התוכנית. אחרת הוא כולל חלק יחסי מהיעד החודשי המלא. בחודש חדש חל יעד נפרד. פתחו את **למה זה כדאי וכמה חוסכים** כדי לראות את התוספת לתועלת בכל התקופה שנותרה לעומת שמירת ההמלצה הקודמת של המודל או צריכה עצמית, ללא מכירה בבוקר. המודל אינו מניח מהו המצב הפעיל ב־SEM.
 
 בהגדרות **מיטוב** אפשר לבחור מקור לרזרבה מסוג `number`, `sensor` או `input_number` באחוזים. הבחירה מקבלת עדיפות על הזיהוי האוטומטי. כדי לחזור לזיהוי אוטומטי נקו את השדה ואשרו. אם קיימת התקנה יחידה של SEM, המודל קורא ממנה את `reserve_soc_entity`. ללא SEM המערכת מחפשת ישות אחת מסוג `number` או `sensor` בשם **Battery Reserved SoC for Backup**. רק בהיעדר מקור חלה הרזרבה הידנית בין 0% ל־100%, עם ברירת מחדל של 20%. אם המקור אינו זמין או שיש כמה התאמות ללא בחירה מפורשת, הפריקה במודל נחסמת. סף הגנה של 100% חל בחישוב בלבד. במקום התוכנית היומית, הדירוג וההצעות ל־SEM מופיעה ההודעה **הרזרבה לבית אינה ידועה**. בדקו את המקור במסך **תעריפים ופרמטרים** ואת יחידות המדידה ורעננו את הדוח.
 
@@ -136,7 +163,7 @@ Hourly household use equals PV + imports + discharge − exports − charge. Mis
 
 Модель сравнивает семь стратегий с утренней продажей и без неё на одинаковых 15-минутных данных о выработке и потреблении. Итог округляется до агоры. При равенстве результатов предпочтение получает уже выбранный вариант, затем вариант без утренней продажи. Условия зависят от конкретного месяца и года. Календарь скидок, погода и доступность измерений могут дать разный результат для одного и того же месяца в разные годы.
 
-- **Выбрать для модели** применяет лидера рейтинга к выбранному месяцу. В «Обзоре», «Выработке» и «Батарее» появится отметка о выборе. Режимы следующих месяцев сохраняются, но их начальный заряд и результаты пересчитываются. **Сбросить выбор** возвращает исходный режим месяца. Обновление отчёта или смена года удаляет временные выборы. Показания счётчиков остаются неизменными.
+- **Проверить в модели** применяет лидера рейтинга к выбранному месяцу. В «Обзоре», «Выработке» и «Батарее» появится отметка о выборе. Режимы следующих месяцев сохраняются, но их начальный заряд и результаты пересчитываются. **Сбросить выбор** возвращает исходный режим месяца. Обновление отчёта или смена года удаляет временные выборы. Показания счётчиков остаются неизменными.
 - **Выгоднее продавать утром** или **Выгоднее без утренней продажи** сравнивает две версии победившей стратегии. Это отдельное сравнение, его результат не прибавляется к общей разнице.
 - **Рейтинг всех вариантов** показывает выручку с Urban, расходы на покупку, штраф и износ. Случаи без батареи, без скидки и без сетевого лимита приведены отдельно для справки. Для закрытых месяцев с полными показаниями доступно отдельное почасовое сравнение. В «Окупаемости» фактические результаты таких месяцев остаются по счётчикам.
 
@@ -150,17 +177,17 @@ Hourly household use equals PV + imports + discharge − exports − charge. Mis
 
 Запас измеряется в кВт·ч на стороне постоянного тока (DC), КПД полного цикла задаётся в формуле долей единицы, цены и износ — в ₪/кВт·ч. Например, при росте запаса на 10 кВт·ч, КПД 90%, меньшей цене покупки 0,53 и износе 0,06 поправка составит **+4,46 ₪**. Если израсходовать те же 10 кВт·ч, поправка составит **−4,46 ₪**. Это оценка запаса для сравнения вариантов. В счёт за электричество она не входит.
 
-**English.** All 14 monthly scenarios start with the same charge, inherited from the selected or default mode of the previous month. Moving from December into the next year carries that closing balance into January. Opening a year independently reconstructs the preceding December from the reserve. If carryover data is missing, the reserve is the starting point. **Use in model** can simulate the highest-ranked strategy even when the gain does not exceed the threshold. Subsequent months keep their modes and recalculate starting charge. **Reset selection** restores the month’s baseline. Refreshing the report or changing years clears temporary selections.
+**English.** All 14 monthly scenarios start with the same charge, inherited from the selected or default mode of the previous month. Moving from December into the next year carries that closing balance into January. Opening a year independently reconstructs the preceding December from the reserve. If carryover data is missing, the reserve is the starting point. **Simulate this mode** can simulate the highest-ranked strategy even when the gain does not exceed the threshold. Subsequent months keep their modes and recalculate starting charge. **Reset selection** restores the month’s baseline. Refreshing the report or changing years clears temporary selections.
 
 Open **Stored energy value**. The adjustment equals the change in stored DC kWh times the square root of round-trip efficiency times the lower purchase rate less wear, with a minimum unit value of zero. Using stored energy reduces modeled benefit. Building up energy increases it. The adjustment never changes a bill.
 
-**עברית.** כל 14 התרחישים החודשיים מתחילים באותו מטען, לפי יתרת החודש הקודם במצב שנבחר או בברירת המחדל. במעבר מדצמבר לשנה הבאה היתרה עוברת לינואר. בפתיחה נפרדת של שנה המודל מחשב את דצמבר הקודם החל מהרזרבה. כשאין נתוני מעבר מתחילים ברזרבה. **בחירה למודל** מאפשרת לבדוק את התרחיש המוביל גם כשהתוספת אינה עולה על הסף. המצבים של החודשים הבאים נשמרים וטעינת הפתיחה שלהם מחושבת מחדש. **איפוס הבחירה** מחזיר את מצב הבסיס של החודש. רענון הדוח או החלפת השנה מוחקים את הבחירות הזמניות.
+**עברית.** כל 14 התרחישים החודשיים מתחילים באותו מטען, לפי יתרת החודש הקודם במצב שנבחר או בברירת המחדל. במעבר מדצמבר לשנה הבאה היתרה עוברת לינואר. בפתיחה נפרדת של שנה המודל מחשב את דצמבר הקודם החל מהרזרבה. כשאין נתוני מעבר מתחילים ברזרבה. **בדיקה במודל** מאפשרת לבדוק את התרחיש המוביל גם כשהתוספת אינה עולה על הסף. המצבים של החודשים הבאים נשמרים וטעינת הפתיחה שלהם מחושבת מחדש. **איפוס הבחירה** מחזיר את מצב הבסיס של החודש. רענון הדוח או החלפת השנה מוחקים את הבחירות הזמניות.
 
 פתחו את **שווי האנרגיה האגורה**. התיקון מחושב לפי השינוי באנרגיה האגורה בקוט״ש בצד הזרם הישר, כפול השורש הריבועי של נצילות המחזור, כפול תעריף הרכישה הנמוך בניכוי הבלאי. ערך היחידה אינו יורד מתחת לאפס. צריכת האנרגיה האגורה מפחיתה את התועלת במודל וצבירת אנרגיה מגדילה אותה. התיקון אינו משנה את חשבון החשמל.
 
 ### Как читать подсказки Sungrow Energy Manager
 
-Панель показывает ближайшие ручные настройки для SEM 4.3.0. Она не проверяет их на устройстве и не передаёт команды. Расписание скидок можно сверить отдельно в разделе **Тарифы и параметры**.
+Блок месячных сценариев показывает ближайшие ручные настройки SEM. Открытие сценария не отправляет команды. Расписание скидок можно сверить отдельно в разделе **Тарифы и параметры**.
 
 | Показатель | Как его понимать |
 |---|---|
@@ -273,7 +300,7 @@ Open **Stored energy value**. The adjustment equals the change in stored DC kWh 
 
 Приоритет экспорта сначала покрывает потребление дома, затем отдаёт в сеть доступную мощность в пределах лимита экспорта и выхода AC. Остаток DC может заряжать батарею в пределах свободной ёмкости и мощности заряда. Например, при генерации 26 кВт, нагрузке 2 кВт и экспорте 15 кВт на заряд остаётся 9 кВт. При полной батарее эти 9 кВт ограничиваются.
 
-В **Оптимизации** раскройте **Рейтинг всех вариантов** и сравните зарядку после питания дома с вариантами приоритета экспорта. Если модель рекомендует заряжать батарею только за счёт излишков, нажмите **Выбрать для модели** и откройте **Выработку** за тот же месяц. В закрытых месяцах с полными данными исходный результат остаётся фактическим. Модельный сценарий охватывает весь выбранный месяц.
+В **Оптимизации** раскройте **Рейтинг всех вариантов** и сравните зарядку после питания дома с вариантами приоритета экспорта. Если модель рекомендует заряжать батарею только за счёт излишков, нажмите **Проверить в модели** и откройте **Выработку** за тот же месяц. В закрытых месяцах с полными данными исходный результат остаётся фактическим. Модельный сценарий охватывает весь выбранный месяц.
 
 ### Как рассчитывается пик
 
@@ -374,7 +401,7 @@ Recorder сохраняет числовые состояния и единиц�
 - Автоматическая регистрация карточки и отдельная панель в боковом меню.
 - Языки карточки: Авто, русский, английский и иврит с направлением справа налево.
 
-Это независимый проект, не официальный продукт Sungrow, Tigo или Open-Meteo. Он не управляет инвертором, аккумулятором или экспортом энергии.
+Это независимый проект, не официальный продукт Sungrow, Tigo или Open-Meteo. Команды оборудованию выполняет SEM. Передача дневной цели требует явного включения управления по модели.
 
 ## Требования
 
@@ -584,7 +611,7 @@ smooth: true
 - В **Выработке** открываются **Годовые сценарии**. В **Батарее** смотрите заряд, разряд и циклы. В **Финансах** доступна **Сверка со счётом**.
 - В **Оптимизации** откройте **Окупаемость** для сравнения на десять лет. Проверьте действующие значения в разделе **Тарифы и параметры**. Кнопка **Настройки** ведёт в Home Assistant.
 
-**Оптимизация** автоматически сравнивает 14 вариантов с учётом износа. Семь стратегий проверяются с утренней продажей и без неё. Модель сама сравнивает режимы зарядки и утренней продажи, поэтому отдельные переключатели больше не нужны. **Выбрать для модели** применяет рекомендацию только к выбранному месяцу. **Сбросить выбор** возвращает исходный сценарий этого месяца. Обновление отчёта или смена года очищает все временные выборы. Показания, настройки SEM и режим инвертора сохраняются.
+**Оптимизация** автоматически сравнивает 14 вариантов с учётом износа. Семь стратегий проверяются с утренней продажей и без неё. Модель сама сравнивает режимы зарядки и утренней продажи, поэтому отдельные переключатели больше не нужны. **Проверить в модели** применяет рекомендацию только к выбранному месяцу. **Сбросить выбор** возвращает исходный сценарий этого месяца. Обновление отчёта или смена года очищает все временные выборы. Показания, настройки SEM и режим инвертора сохраняются.
 
 **Sungrow Energy Manager 4.3.0.** Подсказки показывают приближённые ручные настройки. При лимите 15 кВт и приоритете экспорта 50% модель сначала покрывает потребление дома, затем направляет до 7,5 кВт в сеть и остаток на зарядку. Процент относится к мощности экспорта, а SOC показывает заряд батареи. Для 75% требуется 11,25 кВт, между соседними значениями SEM 11,2 и 11,3 кВт при шаге 100 Вт. Доступная мощность может быть ниже. Цель SEM не ограничивает выдачу жёстко. «Ночной тариф» блокирует разряд, для зарядки от сети нужно отдельное расписание. Фиксированный утренний разряд SEM не воспроизводит расчёт по прогнозу.
 
@@ -596,7 +623,7 @@ Forecast and reports now share a menu, chart styling and light and dark themes. 
 - Open **Annual scenarios** from **Generation**. **Battery** shows charging, discharging and cycles. **Finances** includes **Bill comparison**.
 - Open **Payback** from **Optimization** for the ten-year comparison. Review values under **Rates & parameters**. **Settings** opens Home Assistant.
 
-**Optimization** ranks 14 scenarios after battery wear. It evaluates seven strategies both with and without morning export. Separate surplus charging and morning export switches have been removed. **Use in model** applies the recommendation to the selected month only. **Reset selection** restores that month’s baseline. Refreshing the report or changing the year clears all temporary choices. Meter readings, SEM settings and inverter operation stay unchanged.
+**Optimization** ranks 14 scenarios after battery wear. It evaluates seven strategies both with and without morning export. Separate surplus charging and morning export switches have been removed. **Simulate this mode** applies the recommendation to the selected month only. **Reset selection** restores that month’s baseline. Refreshing the report or changing the year clears all temporary choices. Meter readings, SEM settings and inverter operation stay unchanged.
 
 **Sungrow Energy Manager 4.3.0.** Manual settings are approximate. With a 15 kW limit, 50% export priority allocates up to 7.5 kW to export before battery charging. The percentage refers to export power. Battery SOC is separate. At 75%, 11.25 kW falls between the 11.2 and 11.3 kW settings because SEM uses 100 W steps. Available power may be lower. An SEM target does not enforce a hard export cap. Night Tariff blocks discharge. Grid charging needs a separate schedule. Fixed morning discharge in SEM cannot reproduce the forecast-based plan.
 
@@ -608,7 +635,7 @@ Forecast and reports now share a menu, chart styling and light and dark themes. 
 - במסך **ייצור** פתחו את **תרחישים שנתיים**. במסך **סוללה** מוצגים טעינה, פריקה ומחזורים. במסך **כספים** נמצאת **השוואה לחשבון**.
 - במסך **מיטוב** פתחו את **החזר השקעה** להשוואה לאורך עשר שנים. את הערכים הפעילים בודקים במסך **תעריפים ופרמטרים**. הכפתור **הגדרות** פותח את הגדרות האינטגרציה ב־Home Assistant.
 
-במסך **מיטוב** המודל מדרג אוטומטית 14 תרחישים לאחר ניכוי הבלאי. שבע אסטרטגיות נבדקות עם מכירה בבוקר ובלעדיה. המתגים הנפרדים לטעינה מעודפים ולמכירה בבוקר הוסרו. **בחירה למודל** מחילה את ההמלצה על החודש הנבחר בלבד. **איפוס הבחירה** מחזיר את תרחיש הבסיס של אותו חודש. רענון הדוח או החלפת השנה מוחקים את כל הבחירות הזמניות. קריאות המונים, הגדרות SEM ופעולת הממיר נשארות ללא שינוי.
+במסך **מיטוב** המודל מדרג אוטומטית 14 תרחישים לאחר ניכוי הבלאי. שבע אסטרטגיות נבדקות עם מכירה בבוקר ובלעדיה. המתגים הנפרדים לטעינה מעודפים ולמכירה בבוקר הוסרו. **בדיקה במודל** מחילה את ההמלצה על החודש הנבחר בלבד. **איפוס הבחירה** מחזיר את תרחיש הבסיס של אותו חודש. רענון הדוח או החלפת השנה מוחקים את כל הבחירות הזמניות. קריאות המונים, הגדרות SEM ופעולת הממיר נשארות ללא שינוי.
 
 **Sungrow Energy Manager 4.3.0.** ההגדרות הידניות המוצעות הן בקירוב. במגבלת יצוא של 15 קילוואט, עדיפות של 50% מקצה עד 7.5 קילוואט ליצוא לפני טעינת הסוללה. האחוז מתייחס להספק היצוא. מצב טעינת הסוללה (SOC) הוא מדד נפרד. בעדיפות של 75% מתקבלים 11.25 קילוואט, בין 11.2 ל־11.3 קילוואט משום שההגדרה ב־SEM משתנה במדרגות של 100 ואט. ההספק הזמין עשוי להיות נמוך יותר. יעד SEM אינו אוכף תקרת יצוא קשיחה. תעריף לילה מונע פריקה. טעינה מהרשת דורשת תזמון נפרד. פריקת בוקר קבועה ב־SEM אינה משחזרת את התכנון לפי התחזית.
 

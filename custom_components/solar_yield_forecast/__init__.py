@@ -19,7 +19,7 @@ from .tariff_watch import TariffWatch
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-20-0"
+PANEL_TAG = "solar-yield-forecast-panel-v1-21-0"
 
 
 
@@ -43,7 +43,23 @@ class BalanceView(HomeAssistantView):
         result = await report(coordinator, int(year))
         planner = getattr(coordinator, "daily_planner", None)
         if planner and result["today"].startswith(f"{int(year):04d}-"):
-            result["daily_plan"] = await planner.refresh(result)
+            # Bind the admin control to the live SEM switch. Neither the
+            # sandbox nor a Lovelace configuration can select its entity.
+            manager = planner.sem_manager()
+            entity = getattr(manager, "model_entity_id", None)
+            if isinstance(entity, str) and entity.startswith("switch."):
+                result["model_entity_id"] = entity
+            if getattr(manager, "model_enabled", False):
+                result["model_enabled"] = True
+                offer = planner.sem_plan(manager)
+                result["daily_plan"] = (
+                    planner.control_plan
+                    if offer and manager.model_status == "active"
+                    and manager.model_target_w == offer["target_w"]
+                    else None
+                )
+            else:
+                result["daily_plan"] = await planner.refresh(result)
         return self.json(result)
 
 
