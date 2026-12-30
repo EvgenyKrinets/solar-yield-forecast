@@ -16,6 +16,8 @@ async def open_optimizer(hass, *, country="IL", balance=None):
     entry.add_to_hass(hass)
     options = hass.config_entries.options
     menu = await options.async_init(entry.entry_id)
+    # Let HA finish starting HTTP and register its delayed save before teardown.
+    await hass.async_block_till_done()
     assert menu["type"] == FlowResultType.MENU
     assert "optimizer" in menu["menu_options"]
     form = await options.async_configure(menu["flow_id"], {"next_step_id": "optimizer"})

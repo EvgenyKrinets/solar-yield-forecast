@@ -13,6 +13,8 @@ async def test_legacy_options_and_time_selector(hass, enable_custom_integrations
     entry.add_to_hass(hass)
     flow = hass.config_entries.options
     result = await flow.async_init(entry.entry_id)
+    # Let HA finish starting HTTP and register its delayed save before teardown.
+    await hass.async_block_till_done()
     result = await flow.async_configure(result["flow_id"], {"next_step_id":"rates"})
     schema = result["data_schema"]
     suggested = next(k.description["suggested_value"] for k in schema.schema
@@ -66,6 +68,7 @@ async def test_copy_sem_does_not_change_prices_or_control(hass, enable_custom_in
     entry.add_to_hass(hass)
     flow=hass.config_entries.options
     result=await flow.async_init(entry.entry_id)
+    await hass.async_block_till_done()
     result=await flow.async_configure(result["flow_id"], {"next_step_id":"rates"})
     values=result["data_schema"]({"copy_sem":True,"schedule_only":True,"schedule_effective":"2027-01-21"})
     result=await flow.async_configure(result["flow_id"], values)
