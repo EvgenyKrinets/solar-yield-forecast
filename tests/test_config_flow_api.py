@@ -164,3 +164,42 @@ def test_all_fields_have_localized_help():
             for step in catalog[section]["step"].values():
                 for key in step.get("data", {}):
                     assert step["data_description"][key].strip(), (path, key)
+
+
+def test_optimizer_options_preserve_legacy_rates_and_support_explicit_zero():
+    """The model options should survive unrelated saves, even without an SOC sensor."""
+    import asyncio
+
+    async def run():
+        flow = _options_flow()
+        menu = await flow.async_step_init()
+        assert "optimizer" in menu["menu_options"]
+        assert "optimizer" not in flow.config_entry.data
+        values = {"reserve_pct": 0, "switch_threshold": 0}
+        assert await flow.async_step_optimizer(values) == menu
+        await flow.async_step_targets({"target2": 950})
+        options = flow.config_entry.options["balance"]
+        assert options["target1"] == 800
+        assert options["target2"] == 950
+        assert options["reserve_pct"] == 0
+        assert options["switch_threshold"] == 0
+        assert options["soc_sensor"] is None
+        assert options["reserve_sensor"] is None
+
+    asyncio.run(run())
+
+
+def test_optimizer_menu_labels_help_and_validation_are_translated():
+    import json
+
+    base = CONFIG_FLOW.parent
+    for path in [base / "strings.json", *(base / "translations").glob("*.json")]:
+        options = json.loads(path.read_text(encoding="utf-8"))["options"]
+        steps = options["step"]
+        optimizer = steps["optimizer"]
+        assert steps["init"]["menu_options"]["optimizer"] == optimizer["title"]
+        assert set(optimizer["data"]) == {"reserve_pct", "reserve_sensor", "switch_threshold", "soc_sensor"}
+        assert set(optimizer["data_description"]) == set(optimizer["data"])
+        assert not set(optimizer["data"]).intersection(steps["economics"]["data"])
+        for error in ("invalid_optimizer_limits", "invalid_soc_sensor", "invalid_reserve_sensor"):
+            assert options["error"][error]

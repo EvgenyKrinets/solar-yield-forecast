@@ -10,6 +10,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 
+from .planner import DailyPlanner
 from .balance import report
 from .const import DOMAIN, INTEGRATION_VERSION
 from .coordinator import SolarYieldCoordinator
@@ -18,7 +19,7 @@ from .tariff_watch import TariffWatch
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-19-0"
+PANEL_TAG = "solar-yield-forecast-panel-v1-20-0"
 
 
 
@@ -39,7 +40,11 @@ class BalanceView(HomeAssistantView):
             year = str(datetime.now(coordinator.tz).year)
         if not year.isdecimal() or len(year) != 4 or not 2000 <= int(year) <= 2100:
             return self.json({}, status_code=400)
-        return self.json(await report(coordinator, int(year)))
+        result = await report(coordinator, int(year))
+        planner = getattr(coordinator, "daily_planner", None)
+        if planner and result["today"].startswith(f"{int(year):04d}-"):
+            result["daily_plan"] = await planner.refresh(result)
+        return self.json(result)
 
 
 class SolarForecastProfileView(HomeAssistantView):
@@ -86,6 +91,10 @@ async def _async_reload_entry(hass, entry):
         if before == values and old_loss == balance.get("temp_loss", 0):
             prior = coordinator.config.get("balance", {})
             coordinator.config["balance"] = balance
+            planner = getattr(coordinator, "daily_planner", None)
+            if planner and prior != balance:
+                planner.plan = None
+                planner.check()
             watch = getattr(coordinator, "tariff_watch", None)
             if watch and (prior.get("tariff_watch") != balance.get("tariff_watch")
                           or prior.get("rates") != balance.get("rates") and watch.enabled):
@@ -170,6 +179,9 @@ async def async_setup_entry(hass, entry):
     coordinator.tariff_watch = TariffWatch(hass, entry, coordinator.tz)
     entry.async_on_unload(coordinator.tariff_watch.stop)
     coordinator.tariff_watch.configure()
+    coordinator.daily_planner = DailyPlanner(coordinator)
+    entry.async_on_unload(coordinator.daily_planner.stop)
+    coordinator.daily_planner.start()
     return True
 
 
@@ -178,6 +190,7 @@ async def async_unload_entry(hass, entry):
     if success:
         frontend.async_remove_panel(hass, PANEL_URL)
         coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator.daily_planner.stop()
         coordinator.async_stop_tracking()
         await coordinator.tariff_samples.flush()
         hass.data[DOMAIN].pop(entry.entry_id, None)

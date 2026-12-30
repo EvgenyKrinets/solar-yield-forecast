@@ -214,7 +214,7 @@ function balanceModel(year=2026){
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
    options:{load:38,capacity:40,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,solarGeometry,energyCurve,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,monthData,physicalSlot,clockLabels,measuredHours,planMorning,configureMorning,scheduledStep,rankModes,semAdvice,selectRecommended,modelChoice,modelChoices,morningSchedule})',{fixture},{timeout:2000});
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,solarGeometry,energyCurve,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,monthData,physicalSlot,clockLabels,measuredHours,planMorning,configureMorning,scheduledStep,rankModes,semAdvice,selectRecommended,modelChoice,modelChoices,morningSchedule,openingSoc,usableFor,socFraction,inventoryRate,invalidateFrom,meterHours,modelLoad,loadSource,setMonth:m=>M=m})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -356,6 +356,7 @@ test('bill ranges respect leap days, year transitions and historical prices',()=
 
 test('forecast-guided sale leaves 10 percent or only the required space, with home priority',()=>{
  const {planMorning,scheduledStep,c}=balanceModel();
+ c.reserve_pct=10;
  const r={day:.64,night:.53};
  function run(soc,peak,n=24,s=6){
    const rows=Array.from({length:n+16},(_,i)=>({pv:i<n?0:peak,load:2,discount:false}));
@@ -396,9 +397,14 @@ test('morning sale is opt-in and settles with total exports and wear only once',
  const on=sim(5);
  assert.ok(on.morningExport>0);
  assert.ok(Math.abs(on.pv+on.out+on.imp-on.load-on.charge-on.exp)<1e-6);
- assert.ok(Math.abs(on.net-(on.baseline-on.buy+on.sale-on.fine-on.out*c.wear))<1e-6);
- assert.equal(on.ds[0].morningExport,0);
+ assert.ok(Math.abs(on.cashNet-(on.baseline-on.buy+on.sale-on.fine-on.out*c.wear))<1e-6);
+ assert.equal(on.net,on.cashNet+on.stock);
+ assert.ok(on.ds[0].morningExport<=on.opening*Math.sqrt(c.eff/100)+1e-8);
  assert.equal(sim(5,1).morningExport,0);
+ // The global flag also changes May's closing balance. Isolate June with
+ // the same opening energy, then check normal replay after resetting it.
+ assert.equal(sim(5,6,false,off.opening).net,off.net);
+ configureMorning({enabled:false});
  assert.equal(sim(5,6,false).net,off.net);
  for(const day of on.detail){
    const first=day.findIndex(h=>h.pv+h.loss>=.025);
@@ -418,6 +424,7 @@ test('recommendation ranks both morning states, excludes reference scenarios and
 });
 test('night charging cannot refill reserved space or run alongside morning export',()=>{
  const {planMorning,scheduledStep,c}=balanceModel();
+ c.reserve_pct=10;
  const r={day:.64,night:.53};
  const rows=Array.from({length:48},(_,i)=>({pv:i<24?0:28,load:2,discount:i<24}));
  for(const initial of [0,36]){
@@ -700,4 +707,111 @@ test('model morning rows reconcile with total morning export; no rows on disable
  assert.ok(schedule.every(d=>d.date.startsWith('2026-06')&&d.starts.every(x=>/^\d\d:\d\d/.test(x))));
  assert.ok(Math.abs(schedule.reduce((n,d)=>n+d.kwh,0)-active.morningExport)<1e-6);
  assert.equal(morningSchedule(5,sim(5,6,false)).length,0);
+});
+
+test('backup reserve applies to every policy, including morning sales and power-limited days',()=>{
+ const {sim,usableFor,c,dispatch,semAdvice,socFraction}=balanceModel();
+ assert.equal(usableFor(),32);
+ for(const mode of [0,4,5,6,7,8,9]){
+   const o=sim(0,mode,true);
+   for(const h of o.detail.flat()){
+     assert.ok(h.stored>=0&&h.stored<=32);
+     assert.ok(socFraction(h.stored)>=.2&&socFraction(h.stored)<=1);
+   }
+   assert.ok(Math.abs(semAdvice(0,{s:mode,sell:true}).minSoc-.2)<1e-8);
+ }
+ c.usable=30;
+ assert.equal(usableFor(),30);
+ c.reserve_pct=100;
+ assert.equal(usableFor(),0);
+ assert.equal(dispatch(30,1,0,1,0,false,{}).charge,0);
+ assert.equal(sim(0,6,true).out,0);
+});
+
+test('every monthly candidate uses the same opening energy and accounts for the change exactly once',()=>{
+ const {sim,openingSoc,c,data,rankModes,inventoryRate}=balanceModel();
+ const jan=sim(0);
+ assert.ok(jan.soc>0);
+ assert.equal(openingSoc(1),jan.soc);
+ const {rows}=rankModes(1);
+ for(const row of rows){
+   assert.equal(row.opening,jan.soc);
+   assert.ok(Math.abs(row.stock-(row.soc-jan.soc)*Math.sqrt(.9)*(.53-.06))<1e-7);
+   assert.equal(row.net,row.cashNet+row.stock);
+ }
+ const feb=sim(1);
+ assert.ok(Math.abs(jan.stock+feb.stock-feb.soc*inventoryRate(data.rates[1]))<1e-7);
+ assert.equal(sim(1,1).opening,0);
+ assert.equal(sim(1,1).stock,0);
+ c.wear=1;
+ assert.equal(inventoryRate(data.rates[1]),0);
+});
+
+test('January honors the exact December carry or an isolated prior December simulation',()=>{
+ const a=balanceModel(2027);
+ a.data.prior_soc_kwh=25;
+ assert.equal(a.sim(0).opening,17);
+
+ // December bridge cache is per immutable report, never reused across reports.
+ const b=balanceModel(2027);
+ b.data.prior_soc_kwh=4;
+ assert.equal(b.openingSoc(0),0);
+ const f=balanceModel(2027),dec=balanceModel(2026);
+ f.data.previous_december={...dec.data};
+ const expected=dec.sim(11,0,false,0).soc;
+ assert.ok(expected>0);
+ assert.equal(f.openingSoc(0),expected);
+ assert.equal(f.sim(0).opening,expected);
+ assert.equal(f.data.year,2027);
+ assert.equal(f.data.today,'2026-12-15');
+});
+
+test('a model selection changes downstream SOC, and resetting restores all affected months',()=>{
+ const {c,data,sim,rankModes,selectRecommended,setMonth}=balanceModel();
+ c.load=24;c.noon_load=0;
+ Object.assign(data.rates[0],{price:1.5,fine:1});
+ setMonth(0);
+ const original=sim(0),next=sim(1);
+ assert.equal(next.opening,original.soc);
+ const old=rankModes(1).selected.opening;
+ const best=rankModes(0).best;
+ assert.notEqual(best.soc,old);
+ selectRecommended(0);
+ assert.equal(sim(1).opening,best.soc);
+ assert.equal(rankModes(1).selected.opening,best.soc);
+ selectRecommended(0);
+ assert.equal(sim(1).net,next.net);
+ assert.equal(rankModes(1).selected.opening,old);
+});
+
+test('switching threshold changes advice without rewriting the economic ranking',()=>{
+ const {c,rankModes,data}=balanceModel();
+ data.rates[0].price=1.2;
+ const first=rankModes(0);
+ assert.ok(first.advantage>0);
+ c.switch_threshold=first.advantage;
+ const same=rankModes(0);
+ assert.ok(same.keep);
+ assert.equal(same.recommended.s,same.selected.s);
+ c.switch_threshold=first.advantage-.01;
+ const change=rankModes(0);
+ assert.equal(change.keep,false);
+ assert.equal(change.best.net,first.best.net);
+ assert.equal(change.recommended.s,first.best.s);
+});
+
+test('actual hours override historical profiles and bad or missing data fall back without inventing zero',()=>{
+ const {sim,household,data,meterHours,modelLoad,loadSource}=balanceModel();
+ const profile={source:'meters',hours:Array(24).fill(2),days:28};
+ profile.hours[3]=null;
+ data.load_profiles=Array(12).fill(profile);
+ data.grid['2026-01-01']={flows:[[0,0,0,0,0,0],[1,0,2,1,0,4],[2,0,2,1,0,null]]};
+ const day=sim(0).detail[0];
+ assert.equal(day[0].load,0);
+ assert.equal(day[4].load,5/4);
+ assert.equal(day[8].load,2/4);
+ assert.equal(day[12].load,household(3)/4);
+ data.grid['2026-01-02']={flows:[[1,0,2,0,0,0],[1,0,5,0,0,0]]};
+ const hours=meterHours('2026-01-02');
+ assert.equal(modelLoad(loadSource(0),hours,1,1)[0],5);
 });

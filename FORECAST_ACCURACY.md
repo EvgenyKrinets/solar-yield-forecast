@@ -1,6 +1,6 @@
 # Forecast accuracy and diagnosis
 
-The October 22 screenshots show a lower predicted midday peak and higher
+The historical October 22 screenshots show a lower predicted midday peak and higher
 morning/evening power than the measurements. A uniform multiplier cannot
 correct both signs of error. The screenshots alone cannot establish whether
 the cause is shading, geometry, weather, DC/AC conversion or interpolation.
@@ -10,6 +10,20 @@ the cause is shading, geometry, weather, DC/AC conversion or interpolation.
 Compare metered production with the saved forecasts for the same local day. The current estimate can include updates that were unavailable at the time of the saved forecast. Use the hourly deviations to locate the period of an error.
 
 The optimization report reuses generation and consumption inputs to compare monthly strategies. A change in modeled revenue or morning export does not measure forecast accuracy. Selecting a strategy leaves saved forecasts, meter history and calibration unchanged. The [monthly guide](README.md#как-выбрать-стратегию-на-месяц) explains the scenario comparison and its limits.
+
+### 1.20.0 · Daily forecast plan / План на ближайшие дни / תוכנית לימים הקרובים
+
+**English.** To diagnose an unexpected strategy, open **Optimization** for the current month. Check the [plan](README.md#план-на-ближайшие-дни) time, starting SOC and source of demand. Today shows only the hours left. A missing 15-minute forecast shortens the run of up to three consecutive dates. Without a usable forecast today there is no daily plan. The monthly comparison can still use climate estimates.
+
+If the plan and SEM suggestions are both missing, verify the [Sungrow reserve source](README.md#как-определяется-резерв-sungrow). An ambiguous or unreadable source blocks discharge in the model. Once the reserve is known, check the SOC sensor’s percentage unit. Zero is valid. An unavailable reading starts the plan at the reserve. For missing demand, the model uses hourly averages from up to 28 completed days, then the configured load. **Why this plan** shows the gain for the remaining horizon. **Stored energy value** explains the monthly adjustment for a change in battery energy. Neither figure measures PV error. For forecast accuracy, compare the same saved forecast and production intervals.
+
+**Русский.** Если режим неожиданно изменился, откройте **Оптимизацию** за текущий месяц. Проверьте время начала плана, исходный заряд и источник нагрузки. Сегодня учитываются только оставшиеся часы. Пропуск в прогнозе с шагом 15 минут сокращает план до первой неполной даты. Без прогноза на сегодня оперативного плана нет. Месячное сравнение может использовать климатические оценки.
+
+Если скрыты и план, и подсказки SEM, проверьте источник резерва Sungrow. При неоднозначной привязке или недоступности источника модель исключает разряд. Когда резерв известен, убедитесь, что датчик SOC показывает проценты. Ноль учитывается как показание. Если датчик недоступен, стартовый заряд равен резерву. При пропусках нагрузки используются средние по часам за период до 28 завершённых дней, затем заданная нагрузка. В **Почему выбран этот план** показан выигрыш за оставшийся период, в **Стоимости запаса энергии** — месячная поправка на изменение заряда. Для оценки ошибки выработки сравнивайте сохранённый прогноз и измерения за одни и те же интервалы.
+
+**עברית.** אם האסטרטגיה השתנתה באופן בלתי צפוי, פתחו את **מיטוב** בחודש הנוכחי. בדקו את שעת תחילת התכנון, מצב הטעינה בתחילת התקופה ומקור נתוני הצריכה. היום נכללות רק השעות שנותרו. פער בתחזית לרבע שעה מקצר את רצף התכנון של עד שלושה ימים. ללא תחזית להיום אין תוכנית יומית. ההשוואה החודשית עדיין יכולה להתבסס על נתוני אקלים.
+
+אם התוכנית וההצעות ל־SEM מוסתרות, בדקו את מקור הרזרבה של Sungrow. מקור לא זמין או כמה מקורות אפשריים מונעים פריקה במודל. לאחר זיהוי הרזרבה ודאו שחיישן הטעינה מציג אחוזים. אפס הוא ערך תקין. כשאין קריאה מתחילים ברזרבה. חוסרים בנתוני הצריכה מושלמים לפי ממוצעים שעתיים של עד 28 ימים מלאים ואחר כך לפי הצריכה שהוגדרה. **למה נבחרה התוכנית** מציג את תוספת התועלת לתקופה שנותרה. **שווי האנרגיה האגורה** מציג את התיקון החודשי לשינוי במטען הסוללה. להערכת שגיאת הייצור השוו תחזית שמורה למדידות באותם מקטעי זמן.
 
 ## Confirmed implementation issues addressed in 0.6.0
 

@@ -8,7 +8,7 @@ const origin = 'https://solar.test';
 const date = '2026-10-24';
 
 // Serve the release files unchanged. No Home Assistant server, credentials or network.
-async function mount(browser, language, landscape, run) {
+async function mount(browser, language, landscape, run, { dailyPlan = false } = {}) {
   const device = devices[landscape ? 'iPhone 14 landscape' : 'iPhone 14'];
   const context = await browser.newContext({
     ...device, locale: { ru: 'ru-RU', en: 'en-US', he: 'he-IL' }[language],
@@ -36,7 +36,7 @@ async function mount(browser, language, landscape, run) {
     await page.goto(origin);
     await page.addScriptTag({ content: script });
     const panel = page.locator(panelTag);
-    await panel.evaluate((host, { language, date }) => {
+    await panel.evaluate((host, { language, date, dailyPlan }) => {
       // Quarter-hour midpoints in Jerusalem. Actual 4 kW, day-ahead 5 kW.
       const start = Date.parse(date + 'T00:00:00+03:00');
       const series = (first, count, power_w) => Array.from({ length: count }, (_, i) => ({
@@ -58,6 +58,24 @@ async function mount(browser, language, landscape, run) {
         grid: {}, saved: {}, observed: {}, forecast: {}, pv: { '2026-10-01': 50 },
         targets: Array(12).fill(1141.5),
       };
+      // Keep the original response as the default to cover cached reports
+      // from before per-day planning. Opt in for a two-day SOC handoff.
+      if (dailyPlan) {
+        Object.assign(balance.options, { reserve_pct: 20, switch_threshold: 5 });
+        balance.load_profile = { source: 'meters', days: 21, hours: Array(24).fill(1.5) };
+        balance.live_soc = 52;
+        balance.daily_plan = {
+          date, at: date + 'T11:15:00+03:00', source: 'sensor', load_source: 'meters', floor: 20,
+          days: [
+            { date, s: 8, sell: false, morning_kwh: 0, start_pct: 52, end_pct: 61,
+              pv: 68.5, import_kwh: 4, export_kwh: 38, grid_kwh: 0, hold: false, target_w: 7500,
+              delta: 0.7, threshold: 5 / 31, held: false, baseline: 0, min_pct: 44 },
+            { date: '2026-10-25', s: 8, sell: false, morning_kwh: 0, start_pct: 61, end_pct: 39,
+              pv: 26.5, import_kwh: 6, export_kwh: 5, grid_kwh: 0, hold: false, target_w: 7500,
+              delta: 0.1, threshold: 5 / 31, held: true, baseline: 8, min_pct: 26 },
+          ],
+        };
+      }
       host.panel = { config: { entry_id: 'fixture', time_zone: 'Asia/Jerusalem' } };
       host.hass = {
         language, user: { id: 'test', is_admin: true },
@@ -77,7 +95,7 @@ async function mount(browser, language, landscape, run) {
           throw Error('Unexpected endpoint ' + path);
         },
       };
-    }, { language, date });
+    }, { language, date, dailyPlan });
     const card = panel.locator('solar-comparison-card');
     await card.locator('.original-line').first().waitFor({ state: 'attached' });
     // Initial layout, including font metrics and the first ResizeObserver callback,
