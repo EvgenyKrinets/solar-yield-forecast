@@ -19,7 +19,7 @@ from .tariff_watch import TariffWatch
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-23-0"
+PANEL_TAG = "solar-yield-forecast-panel-v1-24-0"
 
 
 
@@ -29,6 +29,44 @@ class BalanceView(HomeAssistantView):
     url = f"/api/{DOMAIN}/balance/{{entry_id}}/{{year}}"
     name = f"api:{DOMAIN}:balance"
     requires_auth = True
+
+    async def post(self, request, entry_id, year):
+        """Read-only what-if calculation for one bounded, admin-owned report."""
+        if not request["hass_user"].is_admin:
+            return self.json({}, status_code=403)
+        co = request.app["hass"].data.get(DOMAIN, {}).get(entry_id)
+        if co is None:
+            return self.json({}, status_code=404)
+        if (len(year)!=4 or not year.isdecimal() or not request.content_length
+                or request.content_length>320000 or getattr(co,"_preview_busy",False)):
+            return self.json({}, status_code=400)
+        from .adaptive import monthly
+        from .balance import hardware_snapshot, reserve_snapshot, settings
+
+        co._preview_busy = True
+        try:
+            payload = await request.json()
+            if not isinstance(payload,dict) or set(payload) != {"month","opening","cap","days","high"}:
+                raise ValueError
+            high = payload.pop("high")
+            if high is not None and (not isinstance(high,list) or len(high)!=24
+                    or any(v is not None and (type(v) not in (float,int) or not 0<=v<=10000) for v in high)):
+                raise ValueError
+            options = settings(co.config)
+            reserve = reserve_snapshot(co, options)
+            if reserve["reserve_source"] == "unavailable":
+                raise ValueError
+            options.update(reserve)
+            planner = getattr(co, "daily_planner", None)
+            manager = planner.sem_manager() if planner else None
+            baseline = (int(manager.params["export_target"]), bool(manager.tariff_enabled)) if manager else None
+            inputs = {"load_high":high,"hardware":hardware_snapshot(co.hass)}
+            result = await co.hass.async_add_executor_job(monthly,options,co.tz,int(year),payload,inputs,baseline)
+            return self.json(result)
+        except (KeyError, TypeError, ValueError, OverflowError, IndexError, ZeroDivisionError):
+            return self.json({}, status_code=400)
+        finally:
+            co._preview_busy = False
 
     async def get(self, request, entry_id, year):
         if not request["hass_user"].is_admin:
@@ -46,7 +84,24 @@ class BalanceView(HomeAssistantView):
             setting = getattr(manager, "setting", None)
             standard = all(options.get(f"target{i}") == value
                            for i, value in enumerate(TARGETS, 1))
+            context = {}
+            advice = getattr(planner,"plan",None)
+            if advice and advice.get("adaptive") and not getattr(coordinator,"weather_error",None):
+                now = datetime.now(coordinator.tz)
+                raw = (coordinator.data or {}).get("weather_checked_at")
+                def recent(value, seconds):
+                    try:
+                        when = datetime.fromisoformat(value)
+                        return when.tzinfo is not None and 0 <= now.timestamp()-when.timestamp() < seconds
+                    except (TypeError, ValueError, OSError, OverflowError):
+                        return False
+                if (recent(advice.get("at"),1200) and recent(raw,3600)
+                        and advice.get("weather_revision")==coordinator.data.get("weather_revision")
+                        and advice.get("date")==now.date().isoformat()):
+                    context["adaptive"] = dict(advice["adaptive"], at=advice["at"], checked=raw,
+                                               reserve_pct=advice.get("reserve_pct"))
             return self.json({
+                **context,
                 "version": 1,
                 "model_entity_id": getattr(manager, "model_entity_id", None),
                 "cap_kw": options.get("cap"),

@@ -635,7 +635,10 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
             reserve = user_input["reserve_pct"]
             threshold = user_input["switch_threshold"]
             # HA number selectors validate normal range errors. Also reject NaN.
-            if not 0 <= reserve <= 100 or not 0 <= threshold <= 10000:
+            guide = user_input.get("solar_goal_pct", self._balance.get("solar_goal_pct", 90))
+            cap = user_input.get("permitted_kw", self._balance.get("permitted_kw", 0))
+            if (not 0 <= reserve <= 100 or not 0 <= threshold <= 10000
+                    or not 50 <= guide <= 100 or not 0 <= cap <= 1000):
                 errors["base"] = "invalid_optimizer_limits"
             for key, entity_id in entities.items():
                 if not entity_id:
@@ -652,6 +655,8 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
                 return await self._save_balance({
                     "reserve_pct": reserve,
                     "switch_threshold": threshold,
+                    "solar_goal_pct": guide,
+                    "permitted_kw": cap,
                     **entities,
                 })
         fields = {}
@@ -666,6 +671,12 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         )
         fields[vol.Required("switch_threshold", default=values.get("switch_threshold", 5))] = _number(
             0, 10000, "any", "₪"
+        )
+        fields[vol.Required("solar_goal_pct", default=values.get("solar_goal_pct", 90))] = _number(
+            50, 100, 1, "%"
+        )
+        fields[vol.Required("permitted_kw", default=values.get("permitted_kw", 0))] = _number(
+            0, 1000, "any", "kW"
         )
         return self.async_show_form(step_id="optimizer", data_schema=vol.Schema(fields), errors=errors)
 

@@ -941,7 +941,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-23-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-24-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -1411,7 +1411,7 @@ dialog:dir(rtl){--slide:100%}
     const settings=$('.settings');
     settings.hidden=!this._hass.user?.is_admin;
     this._label(settings,$('.settings span').textContent=this._t('Настройки|Settings|הגדרות'));
-    $('.rail-bottom small').textContent='Solar Yield · v1.23.0';
+    $('.rail-bottom small').textContent='Solar Yield · v1.24.0';
     $('#uiLanguage option').textContent=this._t('Авто|Auto|אוטומטי');
     $('#uiLanguage').value=this._card._languageChoice();
     $('.lang span').textContent=shell.lang.toUpperCase();
@@ -1497,7 +1497,12 @@ dialog:dir(rtl){--slide:100%}
       ['Лимит инвертора · показание|Inverter limit readback|קריאת מגבלת הממיר',power(inverter)],
       ['Физический предел подключения|Physical connection limit|מגבלת חיבור פיזית','—']
     ];
-    const key=JSON.stringify([lang,v?.on,v?.status,status,forecast,metrics,rows,limits]);
+    const raw=ctx.adaptive;
+    const recent=(time,max)=>{const age=Date.now()-Date.parse(time);return age>=0&&age<max};
+    const advice=raw&&this._hass.connected!==false&&read(ctx.reserve,'%')===raw.reserve_pct&&
+      read(ctx.soc,'%')!=null&&recent(raw.at,1200000)&&recent(raw.checked,3600000)&&
+      (!v?.weather||v.weather==='fresh')?raw:null;
+    const key=JSON.stringify([lang,v?.on,v?.status,status,forecast,metrics,rows,limits,advice]);
     if(key===this._todayKey)return;
     this._todayKey=key;
     const add=(parent,tag,cls,value)=>{
@@ -1536,6 +1541,36 @@ dialog:dir(rtl){--slide:100%}
     group('Экспорт в сеть|Grid export|יצוא לרשת',rows,confirmed?
       'SEM принял цель. Сверка в HA не подтверждает запись на инверторе. Выгода расчётная.|SEM accepted the target. HA readback cannot confirm an inverter write. The benefit is estimated.|SEM אישר את היעד. קריאת HA אינה מאשרת כתיבה לממיר. התועלת משוערת.':
       'Активный план не подтверждён. Сценарии на месяц доступны в разделе «Оптимизация».|No confirmed active plan. See Optimization for monthly scenarios.|אין תוכנית פעילה מאושרת. תרחישים חודשיים זמינים במיטוב.');
+    if(advice?.goal){
+      const g=advice.goal,energy=x=>fmt(x,tr('кВт·ч|kWh|קוט״ש'));
+      const clock=x=>String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0');
+      const when=g.discount_minute==null?tr('до солнца|until sunshine|עד השמש'):clock(g.discount_minute);
+      const label=tr('Запас на закат|Sunset reserve|מלאי בשקיעה')+' · '+g.date;
+      group([label,label,label].join('|'),[
+        ['Расход дома|House demand|צריכת הבית',energy(g.evening_kwh)+' · '+when],
+        ['Дополнительно по счётчикам · P75|Extra from meters · P75|תוספת לפי מונים · P75',advice.high?energy(g.buffer_kwh):'—'],
+        ['Утренний расход по полной цене|Full-rate morning load|צריכת בוקר בתעריף מלא',energy(g.morning_home_kwh)],
+        ['Запас на облачность · DC|Cloud allowance · DC|רזרבה לעננות · DC',energy(g.risk_dc)],
+        ['Нужно к закату · SOC|Sunset SOC needed|טעינה דרושה בשקיעה',fmt(g.sunset_pct,'%')],
+        ['Прогноз на закат · SOC|Projected sunset SOC|תחזית טעינה בשקיעה',fmt(g.predicted_sunset_pct,'%')],
+        ['Заряд в начале расчёта на день|Opening SOC for this forecast|טעינה בתחילת התחזית',fmt(g.carry_pct,'%')],
+        ['Перенос на следующие сутки|SOC carried into next day|טעינה ליום הבא',fmt(g.next_pct,'%')]
+      ],advice.load_source==='meters'?
+        'Прогноз по счётчикам за 28 дней. P75 учитывает повышенный расход. До указанного времени действует обычная цена.|Based on the last 28 days of meters. P75 allows for higher use. The time marks the next discount.|לפי המונים ב־28 הימים האחרונים. האחוזון ה־75 מוסיף מרווח לצריכה גבוהה. הזמן מציין את ההנחה הבאה.':
+        'Недостаточно данных счётчиков. Использована модель нагрузки.|Insufficient meter data. Using modeled demand.|אין די נתוני מונים. נעשה שימוש במודל צריכה.');
+      group('Солнечный избыток · расчёт|Solar surplus · simulation|עודפי שמש · חישוב',[
+        ['Предел в расчёте|Simulation limit|גבול בחישוב',kw(advice.cap_kw)],
+        ['Избыток после потерь · DC|Surplus after losses · DC|עודף אחרי הפסדים · DC',energy(g.surplus_dc)],
+        ['С учётом неопределённости|After uncertainty allowance|אחרי מרווח אי־ודאות',energy(g.reliable_dc)],
+        ['Свободно сейчас · DC|Available now · DC|מקום כעת · DC',energy(advice.free_dc)],
+        ['Ориентир при избытке|Surplus guide|יעד בעודף',fmt(advice.guide,'%')],
+        ['Утром для приёма избытка|Morning room target|יעד בוקר לקליטת עודפים',g.surplus_dc>0?fmt(g.morning_pct,'%'):'—'],
+        ['Нехватка места после расхода дома|Space needed after home use|מקום חסר אחרי צריכה',energy(g.release_dc)],
+        ['Экспорт за горизонт|Horizon export|יצוא לתקופה',energy(advice.export_kwh)+' · '+advice.horizon+' '+tr('дн.|days|ימים')]
+      ],advice.permitted?
+        'Расчёт не запускает утреннюю продажу. Принятая цель отображается отдельно.|This simulation cannot start morning sales. The accepted target is shown separately.|ההדמיה אינה מפעילה מכירת בוקר. היעד המאושר מוצג בנפרד.':
+        'Разрешённый экспорт не задан. Адаптивный расчёт доступен для просмотра. Продажа утром не запускается.|Permitted export is unset. Adaptive preview only, without morning sales.|היצוא המותר לא הוגדר. תחזית דינמית לצפייה בלבד, ללא מכירות בוקר.');
+    }
     group('Мощность и ограничения|Power limits|מגבלות הספק',limits,
       'Таблица нормативов и показания инвертора не подтверждают разрешённую мощность подключения.|The schedule and inverter readings do not establish the permitted connection rating.|הטבלה ונתוני הממיר אינם אישור להספק החיבור המותר.');
   }
@@ -1560,6 +1595,7 @@ dialog:dir(rtl){--slide:100%}
       night:'Ждём солнца|Waiting for sunlight|ממתינים לשמש',
       target:'Проверьте цель экспорта|Check export target|בדקו את יעד היצוא',
       forced:'Идёт принудительный режим|Forced mode running|מצב מאולץ פעיל',
+      settling:'Выдерживаем интервал между сменами цели|Waiting before changing target|המתנה לפני שינוי יעד',
       restore_unverified:'Лимит зарядки сохранён · точное восстановление не подтверждено|Charge limit unchanged · exact restore unverified|מגבלת הטעינה נשמרה · שחזור מדויק לא אומת',
       write_failed:'Проверьте ошибку SEM|Check SEM error|בדקו שגיאה ב־SEM',
       invalid_plan:'План отклонён|Plan rejected|התוכנית נדחתה'
@@ -1669,7 +1705,7 @@ dialog:dir(rtl){--slide:100%}
     const active=()=>this._canReport()&&this._balance===pane&&this._hass.user.id===user&&this._config().entry_id===entry;
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.23.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.24.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');
@@ -1713,8 +1749,27 @@ dialog:dir(rtl){--slide:100%}
         this._sendView();
         const {port1,port2}=new MessageChannel();
         this._billsPort=port1;
+        let simBusy=false;
         port1.onmessage=async({data:request})=>{
           if(!active()||!pane.contains(frame))return;
+          if(request?.adaptiveMonth!==undefined){
+            // A single read-only computation on this report's administrator port.
+            // The frame cannot choose a URL, entity, HA action or year.
+            const q=request.adaptiveMonth,seq=request.seq;
+            if(!Number.isSafeInteger(seq)||!this._canReport()||simBusy||
+               !Number.isInteger(q?.month)||q.month<1||q.month>12||
+               !Number.isFinite(q.opening)||!Number.isFinite(q.cap)||
+               !Array.isArray(q.days)||q.days.length>31||q.days.some(day=>!Array.isArray(day)||
+                  day.length>100||day.some(row=>!Array.isArray(row)||row.length!==2||!row.every(Number.isFinite))))return;
+            simBusy=true;
+            let preview=null;
+            try{
+              preview=await this._hass.callApi('POST','solar_yield_forecast/balance/'+encodeURIComponent(entry)+'/'+data.year,
+                {month:q.month,opening:q.opening,cap:q.cap,days:q.days,high:data.load_high_profiles?.[q.month-1]??data.load_high??null});
+            }catch{}finally{simBusy=false}
+            if(active()&&this._canReport()&&pane.contains(frame))port1.postMessage({preview,seq});
+            return;
+          }
           if(request?.paybackYear!==undefined){
             const y=request.paybackYear,start=data.options.commissioned;
             const first=Number(start?.slice(0,4));

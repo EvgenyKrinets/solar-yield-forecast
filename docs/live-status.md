@@ -2,6 +2,16 @@
 
 ## Русский
 
+### Адаптивный расчёт
+
+Откройте **Сегодня** для просмотра ближайшего солнечного дня. Нагрузка оценивается по полным часам за последние 28 дней. Требуются не менее семи пригодных дней и не менее трёх наблюдений на час. P75 показывает верхний квартиль по каждому часу. В дополнительный запас идёт только превышение над средним. При слабом прогнозе на завтра добавляется до 10% ёмкости. Расчёт учитывает точную границу скидки, дорогие утренние часы и дни без скидки.
+
+Нижняя граница определяется резервом Sungrow и полезной ёмкостью. Днём цель зависит от расхода и доступного солнца. При избытке ориентир по умолчанию равен 90%. Из него вычитаются 80% ожидаемой энергии сверх лимита после нагрузки, ограничения мощности зарядки и потерь. До начала пика учитывается естественный расход дома. Оставшийся заряд переносится через полночь. Избыток выше ориентира до полной ёмкости показан в отдельном сценарии. Ориентир не устанавливает ограничение BMS.
+
+В **Оптимизации** раскройте месячные сценарии и нажмите **Сравнить** в адаптивном расчёте. Лимит в этой форме действует только для сравнения. Все варианты начинают с одинакового SOC. Стоимость изменения запаса равна изменению энергии DC, умноженному на КПД разряда и более низкую цену покупки за вычетом износа с нижней границей ноль. Это приводит к общей оценке остатка до резерва и оставляет видимым фактический расчётный SOC. Итог включает стоимость энергии дома, покупку, продажу с Urban, плату за недобор, износ и расходы. Компонент Urban уже входит в продажу. Для сравнения по месяцам план пересматривается каждый день до конца выбранного месяца. Цена на ночь и утренняя продажа в отдельных строках являются вариантами расчёта.
+
+Для передачи цели нужны согласованный предел в **Настройки → Оптимизатор**, свежая телеметрия, полный суточный профиль по счётчикам, согласованное расписание и совместимый SEM. Значение 0 сохраняет прежнее управление. Не выводите разрешённый предел из норматива IEC. Цель мощности не гарантирует физический предел. Для адаптивной цели сохраняется ночной режим SEM. Каждый расчёт сравнивает доступные варианты с базой, при близких итогах учитывает износ и порог переключения. Расчётная выгода не гарантирует выручку. При неподтверждённом точном восстановлении лимита зарядки SEM оставляет его без изменений.
+
 **Сегодня** в Solar показывает состояние станции для администратора. В SEM блок **Управление по модели** расположен под текущими показаниями. Цель экспорта, допуск, задержка и шаг находятся вместе ниже.
 
 - **ON** означает, что управление разрешено. В режиме **Пауза** причины видны на обеих панелях. При совместимой паре Solar и SEM проверка погоды действует менее часа, каждое предложение — не более 30 минут. Со старой версией остаётся предел в 30 минут для погоды. Источник сбоя по одному времени определить нельзя. Пока управление включено, новые утренние продажи заблокированы даже на паузе.
@@ -12,6 +22,16 @@
 
 ## English
 
+### Rolling forecast
+
+Open **Today** for the next solar day. Demand uses complete meter hours from the previous 28 days, with at least seven qualifying days and three observations per hour. The buffer adds the positive difference between each hour's 75th percentile and its mean. A weak outlook for tomorrow can add up to 10% of battery capacity. The model accounts for the exact discount boundary, full-price mornings and days without discounts.
+
+Sungrow backup reserve and usable capacity determine the floor. Solar demand follows household use and available generation. With surplus, the default guide is 90%. Subtract 80% of expected recoverable excess after load, power limits and losses, respecting the floor. Pre-peak household use frees room naturally. Energy carries through midnight. A separate scenario estimates overflow up to full capacity. The guide has no effect on BMS limits.
+
+In **Optimization** open monthly scenarios and choose **Compare** under adaptive comparison. The limit here applies only to this simulation. Strategies share an opening SOC. Multiply the change in DC energy by discharge efficiency and the lower purchase tariff net of wear, floored at zero. This yields a common valuation down to reserve while showing the modeled closing SOC. Net includes avoided home purchases, imports, sales including Urban, shortfall fees, wear and expenses. Count Urban only once. Monthly replay replans daily up to the end of the selected month. Economic night selection and morning sales are scenarios only.
+
+Execution requires a confirmed limit in **Settings → Optimizer**, fresh telemetry, a full meter-derived load profile, matching schedules and a compatible SEM. Zero preserves previous control. IEC schedule values cannot establish permission. A power target gives no physical guarantee. Rolling targets respect SEM night mode. Each calculation compares feasible alternatives with the baseline, considering cycling and the switch threshold for close results. Actual savings may differ. SEM leaves a prior charge limit untouched if exact restoration is unverified.
+
 Solar's **Today** view is available to administrators. SEM places **Model Control** below the meter readings and keeps the export target, dead band, delay and step together.
 
 - **ON** authorizes control. **Paused** includes a reason. With compatible peers the last weather check must be less than one hour old. An offer lasts at most 30 minutes. Legacy peers retain the 30-minute weather cutoff. Its timestamp alone cannot explain the source failure. New morning sales are blocked while enabled, including during pauses.
@@ -21,6 +41,16 @@ Solar's **Today** view is available to administrators. SEM places **Model Contro
 - **Optimization** simulates one month. Modeled benefit includes avoided imports, sales with Urban, shortfall charge, expenses, wear and stored energy changes. Estimated export payout is sales less the shortfall charge. Check the bill for settlement. Matching results are grouped with all 14 rows retained in the full ranking.
 
 ## עברית
+
+### תחזית דינמית
+
+במסך **היום** מוצג יום השמש הבא. החישוב מבוסס על שעות מדידה מלאות מתוך 28 הימים הקודמים. נדרשים שבעה ימים תקינים לפחות ושלוש מדידות לכל שעה. מרווח הצריכה בכל שעה הוא ההפרש החיובי בין האחוזון ה־75 לממוצע. תחזית חלשה למחר יכולה להוסיף עד 10% מהקיבולת. החישוב כולל את הדקה המדויקת של תחילת ההנחה, שעות בוקר יקרות וימים ללא הנחה.
+
+רזרבת הגיבוי של Sungrow והקיבולת השימושית קובעות את הגבול התחתון. הצורך בטעינה תלוי בצריכת הבית ובייצור הזמין. כשיש עודף, יעד ברירת המחדל הוא 90%. מפחיתים ממנו 80% מהעודף שניתן לאגור לאחר צריכה, מגבלות הספק והפסדים, תוך שמירה על הרזרבה. הצריכה לפני השיא מפנה מקום. היתרה עוברת את חצות. תרחיש נפרד מעריך קליטת עודף עד לקיבולת מלאה. היעד אינו משנה את מגבלות מערכת ניהול הסוללה.
+
+במסך **מיטוב** פתחו את התרחישים החודשיים ובחרו **השוואה** בחישוב הדינמי. המגבלה כאן משמשת להשוואה בלבד. לכל החלופות טעינה התחלתית זהה. שווי השינוי במלאי הוא השינוי באנרגיה בצד הזרם הישר כפול נצילות הפריקה ותעריף הקנייה הנמוך בניכוי בלאי, עם מחיר מזערי אפס. ההשוואה מבוססת על ערך אחיד עד לרזרבה ומציגה את הטעינה הצפויה בסוף התקופה. הסכום כולל חיסכון בצריכת הבית, רכישה, מכירה עם תוספת אורבנית פעם אחת, תשלום על חוסר, בלאי והוצאות. התכנון החודשי מתעדכן בכל יום עד סוף החודש. בחירת מצב לילה לפי מחיר ומכירה בבוקר הן הדמיות בלבד.
+
+לביצוע נדרשים גבול מאושר בהגדרות המיטוב, מדידות עדכניות, פרופיל צריכה שעתי מלא מהמונים, לוח זמנים תואם וגרסת SEM מתאימה. ערך אפס משאיר את הבקרה הקיימת. מכסת היצוא אינה אישור להספק החיבור. יעד הספק אינו מבטיח מגבלה פיזית. הבקרה מכבדת את מצב הלילה של SEM. בכל חישוב נבדקת הכדאיות מול הבסיס בהתחשב בבלאי ובסף המעבר. החיסכון בפועל עשוי להשתנות. אם אין ודאות שניתן לשחזר במדויק את מגבלת הטעינה, SEM משאיר אותה ללא שינוי.
 
 לשונית **היום** ב־Solar זמינה למנהלים. ב־SEM מופיעה **בקרה לפי מודל** מתחת למדידות. יעד היצוא, תחום הסטייה, ההשהיה והצעד מוצגים יחד.
 

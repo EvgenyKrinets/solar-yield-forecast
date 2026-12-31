@@ -51,6 +51,8 @@ def settings(config):
         "reserve_pct": 20,
         "reserve_sensor": None,
         "switch_threshold": 5,
+        "solar_goal_pct": 90,
+        "permitted_kw": 0,
         "soc_sensor": None,
         **{f"target{i+1}": x for i, x in enumerate(TARGETS)},
         **config.get("balance", {}),
@@ -203,7 +205,7 @@ def reserve_snapshot(coordinator, options):
     )
 
 
-def _load_profile(grid, end, commissioned=None):
+def _load_profile(grid, end, commissioned=None, *, high=False):
     """Estimate mean kW by wall hour over [end - 28 days, end).
 
     Every flow is a complete hour of counter differences (kWh). Missing PV
@@ -233,6 +235,10 @@ def _load_profile(grid, end, commissioned=None):
     values = [round(fmean(row), 6) if len(row) >= 3 else None for row in samples]
     if days < 7 or sum(v is not None for v in values) < 18:
         return {"hours": [None] * 24, "days": days, "source": "fallback"}
+    if high:
+        # Nearest-rank upper quartile, never manufacture missing meter readings.
+        values = [round(sorted(row)[(3*len(row)-1)//4], 6) if len(row)>=3 else None
+                  for row in samples]
     return {"hours": values, "days": days, "source": "meters"}
 
 
@@ -308,9 +314,41 @@ async def _read_grid(coordinator, options, first, stop, *, tariff_detail=True):
     return grid, status
 
 
+def hardware_snapshot(hass):
+    """Read the standard linked meter pair only. Never infer a contractual cap."""
+    result = {}
+    try:
+        peers = getattr(hass, "data", {}).get("sungrow_grid_pid", {})
+        if len(peers) != 1:
+            return result
+        manager = next(iter(peers.values()))
+        if manager.setting("export_entity") != "sensor.export_power":
+            return result
+        def watts(entity):
+            state = hass.states.get(entity)
+            if state.attributes.get("restored"):
+                raise ValueError
+            units = {"W": .001, "kW": 1}
+            kw = float(state.state)*units[state.attributes["unit_of_measurement"]]
+            if not isfinite(kw) or kw < 0:
+                raise ValueError
+            return kw
+        enabled = hass.states.get("switch.export_power_limit")
+        if enabled and enabled.state == "on" and not enabled.attributes.get("restored"):
+            limit = watts("sensor.export_power_limit")
+            if limit == watts("number.export_power_limit"):
+                result["inverter_cap_kw"] = limit
+        result["charge_cap_kw"] = watts(manager.setting("charge_entity"))
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        pass
+    return result
+
+
 def _inputs(coordinator, options, grid, now, end, year):
     return dict(
         load_profile=_load_profile(grid, end, options.get("commissioned")),
+        load_high=_load_profile(grid, end, options.get("commissioned"), high=True)["hours"],
+        hardware=hardware_snapshot(getattr(coordinator, "hass", None)),
         **reserve_snapshot(coordinator, options),
         live_soc=_live_soc(coordinator, options),
         live_at=now.isoformat(timespec="seconds"),
@@ -411,11 +449,12 @@ async def report(coordinator, year):
     # Scope live constraints to this report and its December bridge.
     options = {**options, "reserve_pct": inputs["reserve_pct"]}
 
-    def profile_at(month):
+    def profile_at(month, *, high=False):
         if (month.year, month.month) >= (now.year, now.month):
-            return inputs["load_profile"]
+            return inputs["load_high" if high else "load_profile"]
         # Never use readings from later in the year to fill a past month.
-        return _load_profile(grid, month.date(), options.get("commissioned"))
+        profile = _load_profile(grid, month.date(), options.get("commissioned"), high=high)
+        return profile["hours"] if high else profile
 
     previous = _period(coordinator, options, grid, now, december, first)
     previous["load_profile"] = profile_at(december)
@@ -431,6 +470,7 @@ async def report(coordinator, year):
         **inputs,
         previous_december=previous,
         load_profiles=[profile_at(first.replace(month=m)) for m in range(1, 13)],
+        load_high_profiles=[profile_at(first.replace(month=m), high=True) for m in range(1, 13)],
         sem_check=compare_snapshot(sem_status, sem, options, now.date()),
         sem_schedule=sem,
         site_zone=str(tz),

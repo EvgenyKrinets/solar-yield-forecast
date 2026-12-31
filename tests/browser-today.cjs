@@ -13,7 +13,12 @@ async function check(browser,lang,desktop){
     await panel.evaluate(host=>{
       const api=host.hass.callApi, id='switch.test_control', calls=window.calls=[];
       const data={version:1,model_entity_id:id,soc:'sensor.level',reserve:'number.backup',export:'sensor.export_power',
-        cap_kw:16,iec_reference_kw:15};
+        cap_kw:16,iec_reference_kw:15,
+        adaptive:{at:new Date().toISOString(),checked:new Date(Date.now()-120000).toISOString(),
+          reserve_pct:12,high:true,load_source:'meters',cap_kw:16,horizon:3,guide:90,free_dc:13.2,export_kwh:104,
+          goal:{date:'2027-01-05',discount_minute:1381,evening_kwh:9,buffer_kwh:2.4,morning_home_kwh:1.8,
+            risk_dc:2,sunset_pct:51,predicted_sunset_pct:78,carry_pct:67,next_pct:58.6,
+            surplus_dc:5,reliable_dc:4,morning_pct:80,release_dc:0}}};
       const sample=(n,unit='W')=>({state:String(n),attributes:{unit_of_measurement:unit}});
       const states={...host.hass.states,'sensor.level':sample(67,'%'),'number.backup':sample(12,'%'),
         'number.battery_min_soc':sample(0,'%'),'sensor.export_power':sample(1530),'sensor.import_power':sample(0),
@@ -58,7 +63,7 @@ async function check(browser,lang,desktop){
     assert.match(contents,/16[.,]8/);
     assert.match(contents,/15\s/);
     assert.match(contents,/16\s/);
-    assert.doesNotMatch(contents,/NaN|undefined|Infinity|₪/);
+    assert.doesNotMatch(contents,/NaN|undefined|Infinity|₪|P75/);
     assert.equal(await box.locator('button').count(),0);
     assert.equal(await box.evaluate(el=>getComputedStyle(el).direction),lang==='he'?'rtl':'ltr');
     assert.ok(await box.evaluate(el=>[el,el.parentElement,...el.querySelectorAll('section')].every(n=>n.clientWidth+1>=n.scrollWidth)));
@@ -68,6 +73,10 @@ async function check(browser,lang,desktop){
     assert.equal(await banner.getAttribute('data-mode'),'active');
     assert.match(await box.innerText(),/7[.,]5/);
     assert.match(await box.innerText(),/₪/);
+    assert.match(await box.innerText(),/23:01/);
+    assert.match(await box.innerText(),/P75/);
+    assert.match(await box.innerText(),/58[.,]6/);
+    assert.ok(await box.evaluate(el=>[el,...el.querySelectorAll('section')].every(n=>n.clientWidth+1>=n.scrollWidth)));
     await screenshot('today-active');
     await page.evaluate(()=>publish('active','active',{},{
       solar:{version:1,weather_contract:2,accepted:true,weather:'fresh',updated:Date.now()/1000-2100}}));
@@ -81,7 +90,7 @@ async function check(browser,lang,desktop){
     await page.evaluate(()=>publish('paused','cached',{target_w:null},{
       solar:{version:1,weather_contract:2,accepted:false,weather:'cached',updated:Date.now()/1000-4800}}));
     assert.match(await box.innerText(),{ru:/Сохранённый прогноз/,en:/Cached forecast/,he:/תחזית שמורה/}[lang]);
-    assert.doesNotMatch(await box.innerText(),/7[.,]5|₪/);
+    assert.doesNotMatch(await box.innerText(),/7[.,]5|₪|P75/);
     await screenshot('today-cached');
     for(const [fields,display] of [[{target_w:'7500'},{}],[{expires_at:1},{}],[{gain:-1},{}],
         [{restored:true},{}],[{},{version:2}],[{},{solar:null}],[{},{revision:null}],

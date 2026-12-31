@@ -198,7 +198,8 @@ def test_optimizer_menu_labels_help_and_validation_are_translated():
         steps = options["step"]
         optimizer = steps["optimizer"]
         assert steps["init"]["menu_options"]["optimizer"] == optimizer["title"]
-        assert set(optimizer["data"]) == {"reserve_pct", "reserve_sensor", "switch_threshold", "soc_sensor"}
+        assert set(optimizer["data"]) == {"reserve_pct", "reserve_sensor", "switch_threshold", "soc_sensor",
+                                          "solar_goal_pct", "permitted_kw"}
         assert set(optimizer["data_description"]) == set(optimizer["data"])
         assert not set(optimizer["data"]).intersection(steps["economics"]["data"])
         for error in ("invalid_optimizer_limits", "invalid_soc_sensor", "invalid_reserve_sensor"):
