@@ -27,14 +27,14 @@ async def test_pending_evening_retries_after_failure_and_returns_to_normal(hass,
     obj.forecast_ledger={'2026-10-31':{'day_ahead':{'kwh':100}}}
     obj._async_fetch_model=AsyncMock(return_value={})
     with patch('custom_components.solar_yield_forecast.coordinator.datetime') as clock:
-        clock.now.return_value=evening
+        clock.now.return_value=evening+timedelta(minutes=5)
         await obj._async_update_data()
-    assert obj.update_interval==timedelta(minutes=15)
+    assert obj.update_interval==timedelta(hours=1)
     obj.forecast_ledger={}
     with patch('custom_components.solar_yield_forecast.coordinator.datetime') as clock:
         clock.now.return_value=evening+timedelta(minutes=30)
         await obj._async_update_data()
-    assert obj.update_interval==timedelta(minutes=15)
+    assert obj.update_interval==timedelta(hours=1)
 
 
 async def test_recalculation_waits_for_real_refresh_and_reports_completion(hass,enable_custom_integrations):

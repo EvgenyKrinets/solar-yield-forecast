@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m compileall -q custom_components/solar_yield_forecast
-      - run: pip install pytest
+      - run: pip install pytest aiohttp voluptuous
       - run: python -m pytest -q tests
       - uses: actions/setup-node@v4
         with:
@@ -45,6 +45,8 @@ jobs:
       - run: npm install --no-save playwright@1.58.2
       - run: npx playwright install --with-deps webkit
       - run: node --test tests/browser-webkit.cjs
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-today.cjs
   tariffs:
     name: Solar tariff calendar vs SEM 4.2.1
     runs-on: ubuntu-24.04

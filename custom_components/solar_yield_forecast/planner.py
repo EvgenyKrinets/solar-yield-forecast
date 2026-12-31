@@ -336,6 +336,9 @@ def _soc_drift(trace, stamp, actual):
 class DailyPlanner:
     """Local-day scheduling follows the coordinator, independent of open panels."""
 
+    weather_contract = 2
+    weather_hold_seconds = 30
+
     def __init__(self, coordinator):
         self.coordinator = coordinator
         self.plan = None
@@ -395,37 +398,69 @@ class DailyPlanner:
             return next(iter(managers.values()))
         return None
 
+    def _source_status(self, manager, now):
+        """Only paired v2 peers can distinguish a checked source from an outage."""
+        co = self.coordinator
+        data = co.data or {}
+        contract = getattr(manager, "weather_contract", 1)
+        status = {"version": 1, "weather": "missing", "accepted": False}
+        if type(contract) is not int or contract not in (1, 2):
+            return status
+        status["weather_contract"] = contract
+        try:
+            if contract == 2:
+                raw = data.get("weather_checked_at")
+                if not raw or not data.get("weather_revision"):
+                    return status
+            else:
+                raw = data.get("weather_updated_at") or getattr(co, "weather_updated_at", None)
+            checked = datetime.fromisoformat(raw)
+            if checked.tzinfo is None:
+                return status
+            status["updated"] = checked.timestamp()
+            age = now.timestamp() - status["updated"]
+            failure = co.weather_error
+            if failure or not getattr(co, "last_update_success", True):
+                status["weather"] = "error"
+                if (contract == 2 and isinstance(failure, dict)
+                        and failure.get("stage") == "forecast_weather"
+                        and data.get("weather_status") == "stale"):
+                    failed = datetime.fromisoformat(failure["failed_at"])
+                    if failed.tzinfo and checked <= failed <= now:
+                        status["weather"] = "cached" if age < 10800 else "expired"
+            elif age < 0:
+                status["weather"] = "clock"
+            elif data.get("weather_status", "fresh") != "fresh":
+                status["weather"] = "source"
+            elif (contract == 2 and 3600 <= age < 3600 + self.weather_hold_seconds
+                  and getattr(manager, "weather_hold_seconds", None) == self.weather_hold_seconds
+                  and getattr(co, "_forecast_request", None)
+                  and co._forecast_request[0] == raw
+                  and 0 <= now.timestamp() - co._forecast_request[1] < self.weather_hold_seconds):
+                status["weather"] = "checking"
+            elif age >= (3600 if contract == 2 else 1800):
+                status["weather"] = "age"
+            else:
+                status["weather"] = "fresh"
+            if status["weather"] in ("fresh", "cached", "checking"):
+                mode, status["weather"] = status["weather"], "profile"
+                points = data.get("power_profiles_by_date", {}).get(now.date().isoformat())
+                until = _daylight_until(now, points)
+                if until is not None:
+                    status["weather"] = mode
+                    status["until"] = until
+        except (KeyError, AttributeError, TypeError, ValueError, OverflowError, OSError):
+            pass
+        return status
+
     def display_status(self, manager):
         """Read-only evidence for the dashboards. Never request or renew a plan."""
         if manager is None or manager is not self.sem_manager():
             return None
         co = self.coordinator
         now = datetime.now(co.tz)
-        data = co.data or {}
-        status = {"version": 1, "weather": "missing", "accepted": False}
-        try:
-            raw = data.get("weather_updated_at") or getattr(co, "weather_updated_at", None)
-            if raw:
-                weather = datetime.fromisoformat(raw)
-                if weather.tzinfo is not None:
-                    status["updated"] = weather.timestamp()
-            if co.weather_error or not getattr(co, "last_update_success", True):
-                status["weather"] = "error"
-            elif data.get("weather_status", "fresh") != "fresh":
-                status["weather"] = "source"
-            elif "updated" in status:
-                age = now.timestamp() - status["updated"]
-                if age < 0:
-                    status["weather"] = "clock"
-                elif age >= 1800:
-                    status["weather"] = "age"
-                else:
-                    status["weather"] = "profile"
-                    points = data.get("power_profiles_by_date", {}).get(now.date().isoformat())
-                    if _daylight_until(now, points) is not None:
-                        status["weather"] = "fresh"
-        except (KeyError, AttributeError, TypeError, ValueError, OverflowError, OSError):
-            pass
+        status = self._source_status(manager, now)
+        status.pop("until", None)
         if getattr(manager, "model_status", None) == "active":
             offer = self.sem_plan(manager)
             status["accepted"] = bool(
@@ -451,17 +486,13 @@ class DailyPlanner:
                 return "disabled"
             now = datetime.now(co.tz)
             stamp = now.timestamp()
-            if (not co.data or co.weather_error or not getattr(co, "last_update_success", True)
-                    or co.data.get("weather_status", "fresh") != "fresh"):
+            source = self._source_status(manager, now)
+            mode = source["weather"]
+            if mode not in ("fresh", "cached", "checking"):
                 return "weather"
-            try:
-                weather = datetime.fromisoformat(co.data.get("weather_updated_at") or co.weather_updated_at)
-                if weather.tzinfo is None or not 0 <= stamp - weather.timestamp() < 1800:
-                    return "weather"
-                points = co.data["power_profiles_by_date"].get(now.date().isoformat())
-                until = _daylight_until(now, points)
-            except (KeyError, AttributeError, TypeError, ValueError, OverflowError):
-                return "weather"
+            contract = source["weather_contract"]
+            checked = source["updated"]
+            until = source.get("until")
             if until is None:
                 return "weather"
             if until <= stamp:
@@ -489,27 +520,69 @@ class DailyPlanner:
                     or not 0 <= stamp - reported.timestamp() <= 600
                     or soc * options["capacity"] / 100 < reserve_kwh(options) - 1e-8):
                 return "battery"
+            if mode in ("cached", "checking"):
+                points = co.data["power_profiles_by_date"][now.date().isoformat()]
+                if not _slots(now.date(), now, points, options, None, require_time=True):
+                    return "weather"
+            limit = 10800 if mode == "cached" else 3600 if contract == 2 else 1800
+            if (contract == 2 and mode != "cached"
+                    and getattr(manager, "weather_hold_seconds", None) == self.weather_hold_seconds):
+                # The original lease never exceeds 30 min. Beyond the hourly
+                # boundary it is only usable as an acknowledged, frozen hold.
+                limit += self.weather_hold_seconds
             sem = int(base), manager.tariff_enabled
-            key = (id(manager), now.date(), soc_id, reserve_id, sem, options)
+            key = (id(manager), now.date(), soc_id, reserve_id, sem, options, contract,
+                   "fresh" if mode == "checking" else mode,
+                   checked if contract == 2 else None, co.data.get("weather_revision"))
             return dict(key=key, now=now, sem=sem, options=options, reserve=reserve,
-                        soc=soc, weather=weather.timestamp(), until=min(until, weather.timestamp() + 1800))
+                        soc=soc, weather=checked, mode=mode, contract=contract,
+                        until=min(until, checked + limit))
         except Exception:
             return "error"
 
     def _status(self, snapshot):
         if isinstance(snapshot, str):
             return snapshot
+        if snapshot["mode"] == "cached":
+            return "cached"
+        if snapshot["mode"] == "checking" and not self._control:
+            return "weather"
         if self._failure:
             return self._failure
         if not self._control:
             return "pending"
         saved, plan = self._control
         stamp = snapshot["now"].timestamp()
-        if saved["key"] != snapshot["key"] or not saved["now"].timestamp() <= stamp < saved["until"]:
+        if not saved["now"].timestamp() <= stamp < saved["until"]:
+            return "pending"
+        if self._holding(snapshot):
+            manager = self.sem_manager()
+            if (getattr(manager, "model_status", None) != "active"
+                    or not plan.get("revision") or manager.model_revision != plan["revision"]
+                    or manager.model_expires_at != saved["until"] or snapshot["until"] < saved["until"]
+                    or manager.model_target_w != plan["days"][0]["target_w"]):
+                return "weather"
+        elif saved["key"] != snapshot["key"]:
             return "pending"
         if _soc_drift(plan["days"][0]["soc_trace"], stamp, snapshot["soc"]) >= 5:
             return "pending"
         return "active"
+
+    def _holding(self, snapshot):
+        """Keep only the same unexpired offer through HTTP and its short handoff."""
+        if not self._control or snapshot["contract"] != 2:
+            return False
+        saved, _ = self._control
+        if saved["key"] == snapshot["key"]:
+            return snapshot["mode"] == "checking"
+        # Successful poll. Cover the scheduler tick before the replacement
+        # calculation completes, only if all model inputs and content still match.
+        age = snapshot["now"].timestamp() - saved["weather"]
+        return (snapshot["mode"] == "fresh" and saved["contract"] == 2
+                and 3600 <= age < 3600 + self.weather_hold_seconds
+                and snapshot["weather"] > saved["weather"]
+                and saved["key"][:-2] == snapshot["key"][:-2]
+                and saved["key"][-1] == snapshot["key"][-1])
 
     @property
     def control_reason(self):
@@ -524,11 +597,20 @@ class DailyPlanner:
         if manager is None or manager is not self.sem_manager():
             return None
         current = self._snapshot()
+        if self._status(current) == "cached":
+            # Read-only baseline signal, never an optimizer recommendation or a lease.
+            return dict(version=2, mode="cached", checked_at=current["weather"],
+                        source=self.coordinator.entry.entry_id, date=current["now"].date().isoformat(),
+                        valid_until=current["until"], baseline_w=current["sem"][0],
+                        reserve_pct=current["reserve"]["reserve_pct"])
         if self._status(current) != "active":
             return None
         saved, plan = self._control
         day = plan["days"][0]
-        return dict(version=1, revision=plan.get("revision"),
+        evidence = ({"mode": "checking" if self._holding(current) else "fresh",
+                     "checked_at": saved["weather"]}
+                    if saved["contract"] == 2 else {})
+        return dict(version=saved["contract"], **evidence, revision=plan.get("revision"),
                     source=self.coordinator.entry.entry_id, date=day["date"],
                     issued_at=saved["now"].timestamp(), expires_at=min(saved["until"], current["until"]),
                     target_w=day["target_w"], baseline_w=day["baseline_w"],
@@ -541,7 +623,7 @@ class DailyPlanner:
             return
         current = self._snapshot()
         running = self._sem_task and not self._sem_task.done()
-        if isinstance(current, str):
+        if isinstance(current, str) or current["mode"] == "cached":
             # OFF must also invalidate an outstanding Recorder/executor job.
             # Otherwise a fast OFF -> ON can publish a pre-toggle answer.
             if running:
@@ -549,12 +631,24 @@ class DailyPlanner:
                 self._sem_task = None
             self._control = self._failure = self._attempt = None
             return
+        if current["mode"] == "checking":
+            if running:
+                self._sem_task.cancel()
+                self._sem_task = None
+            if self._status(current) != "active":
+                self._control = None
+            return
         if running:
             return
         stamp = current["now"].timestamp()
         if self._status(current) == "active":
             saved, plan = self._control
-            if (saved["weather"] == current["weather"]
+            # A lease issued exactly at minute 30 can end at the next poll.
+            # Recalculate once while the source is still fresh, never renew in a hold.
+            near_poll = (current["contract"] == 2 and 3480 <= stamp - current["weather"] < 3600
+                         and saved["now"].timestamp() < current["weather"] + 3480
+                         and saved["until"] < current["until"])
+            if (saved["weather"] == current["weather"] and not near_poll
                     and _soc_drift(plan["days"][0]["soc_trace"], stamp, current["soc"]) < 2):
                 return
         else:
@@ -583,6 +677,8 @@ class DailyPlanner:
             plan = await co.hass.async_add_executor_job(
                 calculate, now, profiles, options, inputs, None, snapshot["sem"])
             current = self._snapshot()
+            if not isinstance(current, str) and current["mode"] == "checking":
+                return
             if (isinstance(current, str) or current["key"] != snapshot["key"]
                     or current["weather"] != snapshot["weather"]):
                 self._control = None

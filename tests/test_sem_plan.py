@@ -143,6 +143,95 @@ def test_display_weather_gate(site, age, expected):
     assert site.planner.display_status(site.manager)["weather"] == "error"
 
 
+@pytest.mark.parametrize("minutes,failed,reason", [
+    (59, False, "active"), (60, False, "weather"), (59, True, "cached"),
+    (60, True, "cached"), (179, True, "cached"), (180, True, "weather"),
+])
+def test_verified_source_and_short_lease(site, minutes, failed, reason):
+    async def run():
+        p, co, m = site.planner, site.co, site.manager
+        m.weather_contract = 2
+        stamp = NOW - timedelta(minutes=minutes)
+        co.data.update(weather_checked_at=stamp.isoformat(), weather_revision="a" * 64,
+                       weather_status="stale" if failed else "fresh")
+        if failed:
+            co.weather_error = {"stage": "forecast_weather", "failed_at": NOW.isoformat()}
+            co.last_update_success = False
+        p.request_sem_plan()
+        if p._sem_task:
+            await p._sem_task
+        assert p.control_reason == reason
+        offer = p.sem_plan(m)
+        if reason == "cached":
+            assert offer["valid_until"] <= stamp.timestamp() + 10800
+            assert offer["mode"] == "cached" and "target_w" not in offer
+            assert not p.control_plan and not p.display_status(m)["accepted"]
+            with patch.dict(site.points[60], power_w=None):
+                assert p.sem_plan(m) is None
+            with patch.dict(co.weather_error, stage="profile_training"):
+                assert p.sem_plan(m) is None
+        elif reason == "active":
+            assert offer["version"] == 2 and offer["mode"] == "fresh"
+            assert offer["expires_at"] == NOW.timestamp() + 60
+            co.data.update(weather_checked_at=NOW.isoformat())
+            assert p.sem_plan(m) is None
+        else:
+            assert offer is None
+        m.weather_contract = 3
+        assert p.sem_plan(m) is None
+    asyncio.run(run())
+
+
+def test_hourly_request_holds_only_an_accepted_unexpired_offer(site):
+    async def run():
+        p, co, m = site.planner, site.co, site.manager
+        m.weather_contract, m.weather_hold_seconds = 2, 30
+        checked = NOW - timedelta(seconds=3599)
+        co.data.update(weather_checked_at=checked.isoformat(), weather_revision="a" * 64)
+        p.request_sem_plan()
+        await p._sem_task
+        offer = p.sem_plan(m)
+        assert offer["expires_at"] == checked.timestamp() + 3630
+        m.model_status, m.model_revision = "active", offer["revision"]
+        m.model_target_w, m.model_gain = offer["target_w"], offer["gain"]
+        m.model_expires_at = offer["expires_at"]
+        due = checked + timedelta(hours=1)
+        site.clock.now.return_value = due
+        assert p.sem_plan(m) is None
+        co._forecast_request = (checked.isoformat(), due.timestamp())
+        for elapsed in (0, 1, 29):
+            site.clock.now.return_value = due + timedelta(seconds=elapsed)
+            p.request_sem_plan()
+            assert p.sem_plan(m) == dict(offer, mode="checking")
+            assert p.display_status(m)["accepted"]
+            assert p._sem_task.done()
+        with patch.object(m, "model_revision", "0" * 32):
+            assert p.sem_plan(m) is None
+        with patch.dict(site.points[60], power_w=None):
+            assert p.sem_plan(m) is None
+        with patch.object(co, "_forecast_request", ("different", due.timestamp())):
+            assert p.sem_plan(m) is None
+        with patch.object(co, "weather_error", {"stage": "forecast_weather",
+                                                "failed_at": due.isoformat()}), patch.dict(
+                co.data, weather_status="stale"):
+            assert p.sem_plan(m)["mode"] == "cached"
+        site.clock.now.return_value = due + timedelta(seconds=30)
+        assert p.sem_plan(m) is None
+        assert co.data["weather_checked_at"] == checked.isoformat()
+
+    asyncio.run(run())
+
+
+def test_new_peer_never_infers_check_time_from_local_work(site):
+    site.manager.weather_contract = 2
+    site.co.data.update(local_calculated_at=NOW.isoformat(), weather_revision="a" * 64)
+    assert site.planner.control_reason == "weather"
+    site.co.data.update(weather_checked_at=(NOW + timedelta(seconds=1)).isoformat())
+    assert site.planner.control_reason == "weather"
+    site.co.data.update(weather_checked_at=NOW.isoformat())
+    assert site.planner.control_reason == "pending"
+
+
 def test_display_profile_gaps_do_not_trigger_refresh(site):
     site.points.pop()
     assert site.planner.display_status(site.manager)["weather"] == "profile"

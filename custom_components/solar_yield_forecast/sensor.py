@@ -97,10 +97,13 @@ class SolarYieldEntity(CoordinatorEntity, SensorEntity):
     def extra_state_attributes(self):
         values = self.coordinator.data or {}
         attrs = {'integration_version': INTEGRATION_VERSION,
-            'forecast_updated_at':values.get('weather_updated_at') or values.get('updated_at'),
+            'forecast_updated_at':values.get('weather_checked_at') or values.get('weather_updated_at'),
             'weather_status':values.get('weather_status'),
             'last_refresh_error':values.get('last_refresh_error')}
         if self.key in ('model_status','recalculation_status'):
+            attrs.update({key: values.get(key) for key in (
+                "weather_checked_at", "weather_received_at", "weather_changed_at",
+                "weather_revision", "local_calculated_at")})
             attrs['recalculation'] = values.get('recalculation',{})
             attrs['power_archive'] = values.get('power_archive',{})
         if self.key == "today":

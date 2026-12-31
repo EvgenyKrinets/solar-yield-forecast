@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from aiohttp import ClientError, ClientTimeout, ClientConnectionError, ClientResponseError
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.core import callback
@@ -23,7 +23,8 @@ from .model import (combine_weather, calibration, daily_shape_normalizers, day_o
                     forecast_summary, open_meteo_azimuth, merge_quarter_hourly,
                     recent_live_scale, quarter_weather_rows)
 from .history import daily_energy_maxima
-from .forecast_ledger import capture, score, evening_pending, retry_delay
+from .forecast_ledger import capture, score
+from .weather_source import checked_rows, conditional_headers, next_check
 from .freshness import usable_forecast
 from .robust import learn_profile
 from .power_archive import PowerArchive
@@ -40,7 +41,7 @@ class WeatherRequestError(ClientError):
 
 class SolarYieldCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry):
-        super().__init__(hass, _LOGGER, name="Solar Yield Forecast", update_interval=timedelta(minutes=15))
+        super().__init__(hass, _LOGGER, name="Solar Yield Forecast", update_interval=timedelta(hours=1))
         self.entry = entry
         self.config = {**entry.data, **entry.options}
         self.groups = self.config.get(CONF_PANEL_GROUPS) or PANEL_GROUPS
@@ -76,7 +77,12 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         self._unsub_energy = None
         self.history_import = {"status": "not_started", "days": 0}
         self._recalculate_lock = asyncio.Lock()
-        self._model_update_lock = asyncio.Lock()
+        self._weather_task = self._unsub_local = self._forecast_request = None
+        self._stopped = False
+        self._retry_at = None
+        self._failures = 0
+        self._responses = {}
+        self.weather_received_at = self.weather_changed_at = self.weather_revision = None
         self.recalculation = {'status':'idle','stage':None}
         self._archive_error = None
         self.weather_updated_at = None
@@ -320,18 +326,39 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
             "timeformat": "unixtime",
             **extras,
         }
-        for attempt in range(2):
+        primary = base == API_FORECAST
+        key = tuple(sorted(params.items()))
+        cached = self._responses.get(key) if primary else None
+        now = datetime.now(timezone.utc)
+        full_time = datetime.fromisoformat(self.weather_received_at) if self.weather_received_at else None
+        headers = (conditional_headers(cached, now, self.tz)
+                   if full_time and 0 <= (now - full_time).total_seconds() < 21600 else {})
+        for attempt in range(1 if primary else 2):
             try:
-                async with self.session.get(base, params=params, timeout=ClientTimeout(total=30)) as response:
+                async with self.session.get(base, params=params, headers=headers, timeout=ClientTimeout(total=30)) as response:
+                    if primary and response.status == 304:
+                        if not headers or not conditional_headers(cached, datetime.now(timezone.utc), self.tz):
+                            raise ValueError("Unexpected weather revalidation")
+                        return key, cached, False
                     response.raise_for_status()
                     data = await response.json(content_type=None)
+                    if not isinstance(data, dict):
+                        raise ValueError("Invalid weather result")
                     if data.get('error'):
                         raise ValueError(data.get('reason','Open-Meteo API error'))
+                    if primary:
+                        validators = {}
+                        if tag := response.headers.get("ETag"):
+                            validators["If-None-Match"] = tag
+                        elif modified := response.headers.get("Last-Modified"):
+                            validators["If-Modified-Since"] = modified
+                        return key, (datetime.now(timezone.utc), validators, data), True
                     return data
             except (ClientError,asyncio.TimeoutError,ValueError) as exc:
                 retryable = (isinstance(exc,(ClientConnectionError,asyncio.TimeoutError))
                     or isinstance(exc,ClientResponseError) and exc.status>=500)
-                if attempt==0 and retryable:
+                if not primary and attempt == 0 and retryable and not (
+                        getattr(exc, "headers", None) and exc.headers.get("Retry-After")):
                     await asyncio.sleep(1)
                     continue
                 detail=('request timed out after 30 seconds' if isinstance(exc,asyncio.TimeoutError)
@@ -349,9 +376,19 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
 
     async def _get_groups(self, base, extras):
         semaphore = asyncio.Semaphore(3)
+        blocked = None
+
         async def get(group):
+            nonlocal blocked
             async with semaphore:
-                return await self._one_group(base, group, extras)
+                if blocked:
+                    raise WeatherRequestError("Batch interrupted", [])
+                try:
+                    return await self._one_group(base, group, extras)
+                except WeatherRequestError as exc:
+                    if any(r.get("retry_after") or r.get("http_status") == 429 for r in exc.details):
+                        blocked = exc
+                    raise
         # Drain the batch even if one orientation fails: no orphan requests or
         # response writes may continue after the caller reports completion.
         responses = await asyncio.gather(*(get(g) for g in self.groups),return_exceptions=True)
@@ -361,16 +398,20 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
                 raise WeatherRequestError('; '.join(str(r) for r in failures),
                     [d for r in failures for d in getattr(r,'details',[])]) from failures[0]
             raise failures[0]
-        hourly = combine_weather(responses, self._weather_groups())
-        if base == API_FORECAST:
-            self._hourly_weather = hourly
-        if base == API_FORECAST:
-            try:
-                quarters = combine_weather(responses, self._weather_groups(), section="minutely_15", interval_seconds=900)
-                return quarter_weather_rows(merge_quarter_hourly(hourly, quarters))
-            except ValueError:
-                _LOGGER.warning("Incomplete 15-minute forecast; using hourly means")
-        return quarter_weather_rows(hourly) if base == API_FORECAST else hourly
+        if base != API_FORECAST:
+            return combine_weather(responses, self._weather_groups())
+        cache = {key: entry for key, entry, _ in responses}
+        payloads = [entry[2] for _, entry, _ in responses]
+        hourly = combine_weather(payloads, self._weather_groups())
+        try:
+            quarters = combine_weather(payloads, self._weather_groups(), section="minutely_15", interval_seconds=900)
+            rows = quarter_weather_rows(merge_quarter_hourly(hourly, quarters))
+        except ValueError:
+            _LOGGER.warning("Incomplete 15-minute forecast; using hourly means")
+            rows = quarter_weather_rows(hourly)
+        checked = datetime.now(timezone.utc)
+        revision = await self.hass.async_add_executor_job(checked_rows, rows, checked, self.tz)
+        return rows, hourly, revision, cache, checked, all(new for _, _, new in responses)
 
     @staticmethod
     def _ensemble_mean(response):
@@ -414,7 +455,10 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
                         "models": "ncep_gefs05", "forecast_days": 31,
                     })
                     return self._ensemble_mean(response)
-            responses = await asyncio.gather(*(get(group) for group in self.groups))
+            responses = await asyncio.gather(*(get(group) for group in self.groups), return_exceptions=True)
+            for response in responses:
+                if isinstance(response, BaseException):
+                    raise response
             self.ensemble_rows = combine_weather(responses, self._weather_groups())
             for row in self.ensemble_rows:
                 row["forecast_source"] = "ensemble"
@@ -557,7 +601,12 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         )
         result.update({
             'integration_version': INTEGRATION_VERSION,
-            'weather_updated_at':self.weather_updated_at,
+            'weather_updated_at':self.weather_updated_at,  # Legacy source-check timestamp
+            'weather_checked_at':self.weather_updated_at,
+            'weather_received_at':self.weather_received_at,
+            'weather_changed_at':self.weather_changed_at,
+            'weather_revision':self.weather_revision,
+            'local_calculated_at':now.isoformat(),
             'weather_status':'stale' if self.weather_error else 'fresh',
             'last_refresh_error':self.weather_error,
             'recalculation':dict(self.recalculation),
@@ -592,18 +641,35 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
         return result
 
     async def _async_update_data(self):
-        async with self._model_update_lock:
-            try:
-                return await self._async_fetch_model()
-            finally:
-                # Failed/partial weather must not turn the evening snapshot
-                # into a one-shot attempt. Ordinary polling continues outside
-                # this window; no missed snapshot is backfilled after midnight.
-                pending = evening_pending(self.forecast_ledger, datetime.now(timezone.utc), self.tz)
-                self.update_interval = timedelta(seconds=retry_delay(self.weather_error, datetime.now(timezone.utc)) if pending else 900)
+        if self._stopped:
+            raise asyncio.CancelledError
+        if self._weather_task is None or self._weather_task.done():
+            self._weather_task = self.hass.async_create_task(self._poll_weather())
+        return await asyncio.shield(self._weather_task)
+
+    async def _poll_weather(self):
+        now = datetime.now(timezone.utc)
+        if self._retry_at and now < self._retry_at:
+            # HA coalesces deadlines to a one-second precision. Avoid an early spin.
+            self.update_interval = max(timedelta(seconds=2), self._retry_at - now)
+            raise UpdateFailed(f"Weather retry scheduled for {self._retry_at.isoformat()}")
+        try:
+            data = await self._async_fetch_model()
+            self._failures = 0
+            return data
+        except Exception:
+            self._failures += 1
+            raise
+        finally:
+            now = datetime.now(timezone.utc)
+            checked = datetime.fromisoformat(self.weather_updated_at) if self.weather_updated_at else now
+            due = next_check(now, self.tz, self.forecast_ledger, self._failures, self.weather_error, checked)
+            self._retry_at = due if self._failures else None
+            self.update_interval = due - now
 
     async def _async_fetch_model(self):
-        previous_weather_time=self.weather_updated_at
+        previous = (self.forecast_rows, self._hourly_weather, self._responses, self.weather_updated_at,
+                    self.weather_received_at, self.weather_changed_at, self.weather_revision)
         try:
             now = datetime.now(timezone.utc)
             self._publish_recalculation('archive_weather')
@@ -612,30 +678,47 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
             # API supplies the accurate first 16 days; GFS ensemble extends the
             # daily estimate to one month.
             self._publish_recalculation('forecast_weather')
-            self.forecast_rows = await self._get_groups(API_FORECAST, {"forecast_days": 16, "past_days": 30, "minutely_15": "global_tilted_irradiance,temperature_2m,wind_speed_10m"})
+            # Bound retention to an actual forecast request for this exact check.
+            self._forecast_request = (self.weather_updated_at, datetime.now(timezone.utc).timestamp())
+            batch = await self._get_groups(API_FORECAST, {"forecast_days": 16, "past_days": 30, "minutely_15": "global_tilted_irradiance,temperature_2m,wind_speed_10m"})
             self._publish_recalculation('long_range_weather')
             await self._maybe_refresh_ensemble(now)
+            rows, hourly, revision, cache, checked, full = batch
             self._publish_recalculation('profile_training')
-            await self._learn_shape(now)
-            self.weather_updated_at=datetime.now(timezone.utc).isoformat()
-            self.weather_error=None
+            await self._learn_shape(now, rows)
+            # Commit all orientations together, with no yield between weather and local publication.
+            if revision != self.weather_revision:
+                self.forecast_rows, self._hourly_weather = rows, hourly
+                self.weather_revision = revision
+                self.weather_changed_at = checked.isoformat()
+            self._responses = cache
+            self.weather_updated_at = checked.isoformat()
+            if full:
+                self.weather_received_at = checked.isoformat()
+            self.weather_error = None
             return self._build_data()
-        except (ClientError, asyncio.TimeoutError, ValueError, KeyError) as exc:
-            self.weather_updated_at=previous_weather_time
+        except Exception as exc:
+            (self.forecast_rows, self._hourly_weather, self._responses, self.weather_updated_at,
+             self.weather_received_at, self.weather_changed_at, self.weather_revision) = previous
             detail = str(exc) or ('request timed out' if isinstance(exc,asyncio.TimeoutError) else type(exc).__name__)
             self.weather_error={'message':detail,'type':type(exc).__name__,
                 'failed_at':datetime.now(timezone.utc).isoformat(),
                 'stage':self._active_update_stage,'requests':getattr(exc,'details',[])}
             self.data = {
                 **(self.data or {}),
-                'weather_status': 'stale' if previous_weather_time else 'unavailable',
+                'weather_status': 'stale' if self.weather_updated_at else 'unavailable',
                 'last_refresh_error': dict(self.weather_error),
                 'model_status': self._model_status(),
                 'recalculation_status': self.recalculation['status'],
             }
             raise UpdateFailed(f'Open-Meteo forecast failed: {detail}') from exc
 
-    async def _learn_shape(self, now):
+        finally:
+            self._forecast_request = None
+
+    async def _learn_shape(self, now, rows=None):
+        if rows is None:
+            rows = self.forecast_rows
         today = now.astimezone(self.tz).date().isoformat()
         if self._shape_day == today:
             return
@@ -683,7 +766,7 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
                 if row[1]>=measured.get(stamp,[0,0])[1]:
                     measured[stamp]=row
             weather={int(row['end']):row for row in quarter_weather_rows(self.archive_rows)}
-            weather.update({int(row['end']):row for row in self.forecast_rows})
+            weather.update({int(row['end']):row for row in rows})
             training = [row for row in weather.values()
                         if not self.seasonal_days.get(day_of_hour(
                             row["end"], row.get("interval_seconds", 900), self.tz
@@ -762,7 +845,14 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
     @callback
     def _energy_changed(self, event):
         if self._ingest_state(event.data.get("new_state")) and self.forecast_rows:
-            self.async_set_updated_data(self._build_data())
+            self._local_update()
+
+    @callback
+    def _local_update(self, _now=None):
+        """Notify entities without postponing HA polling or clearing a provider failure."""
+        if self.forecast_rows and not self._stopped:
+            self.data = self._build_data()
+            self.async_update_listeners()
 
     @callback
     def _power_changed(self, event):
@@ -801,12 +891,15 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
                 "forecast_interval_mean_kw": round(predicted,2),
             })
             self.live_comparisons = self.live_comparisons[-5000:]
-            self._persist()
+            self._local_update()
         except (ValueError, TypeError, OverflowError):
             return
 
     @callback
     def async_start_tracking(self):
+        self._stopped = False
+        if self._unsub_local is None:
+            self._unsub_local = async_track_time_interval(self.hass, self._local_update, timedelta(minutes=5))
         self.import_archive.start()
         self.tariff_samples.start()
         state=self.hass.states.get(self.config.get('dc_power_sensor',DEFAULT_DC_SENSOR))
@@ -823,6 +916,13 @@ class SolarYieldCoordinator(DataUpdateCoordinator):
 
     @callback
     def async_stop_tracking(self):
+        self._stopped = True
+        self._forecast_request = None
+        if self._weather_task and not self._weather_task.done():
+            self._weather_task.cancel()
+        if self._unsub_local:
+            self._unsub_local()
+            self._unsub_local = None
         self.import_archive.stop()
         self.tariff_samples.stop()
         self.power_archive.observe(datetime.now(timezone.utc).timestamp(),None)

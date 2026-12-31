@@ -4,7 +4,7 @@
 
 **Сегодня** в Solar показывает состояние станции для администратора. В SEM блок **Управление по модели** расположен под текущими показаниями. Цель экспорта, допуск, задержка и шаг находятся вместе ниже.
 
-- **ON** означает, что управление разрешено. В режиме **Пауза** причины видны на обеих панелях. Например, возраст прогноза от 30 минут уже исключает его из расчёта. Источник сбоя по одному времени определить нельзя. Пока управление включено, новые утренние продажи заблокированы даже на паузе.
+- **ON** означает, что управление разрешено. В режиме **Пауза** причины видны на обеих панелях. При совместимой паре Solar и SEM проверка погоды действует менее часа, каждое предложение — не более 30 минут. Со старой версией остаётся предел в 30 минут для погоды. Источник сбоя по одному времени определить нельзя. Пока управление включено, новые утренние продажи заблокированы даже на паузе.
 - При активном плане SEM подтверждает конкретную версию расчёта. Срок действия и оценка выгоды относятся к этому плану. При ручном изменении, отключении, несовместимых версиях или истечении срока сверенный план исчезает. Старый SEM может сообщать только свою цель без сверки расчёта.
 - Базовая цель, действующая цель и измеренный экспорт могут различаться. Совпадение значения лимита зарядки в HA с командой не гарантирует запись в инвертор. Заряд и резерв берутся из разных сущностей. Аппаратный минимум SOC не заменяет резерв.
 - Эквивалент IEC в 15 кВт указан только при совпадении всех 12 значений стандартной таблицы. Он не подтверждает договорный предел. Модельный лимит задаёт расчёт. Отдельно показывается согласованное показание включённого ограничения инвертора при стандартной привязке. Прочерк означает отсутствие подтверждённых данных.
@@ -14,7 +14,7 @@
 
 Solar's **Today** view is available to administrators. SEM places **Model Control** below the meter readings and keeps the export target, dead band, delay and step together.
 
-- **ON** authorizes control. **Paused** includes a reason. A forecast aged 30 minutes or more is ineligible. Its timestamp alone cannot explain the source failure. New morning sales are blocked while enabled, including during pauses.
+- **ON** authorizes control. **Paused** includes a reason. With compatible peers the last weather check must be less than one hour old. An offer lasts at most 30 minutes. Legacy peers retain the 30-minute weather cutoff. Its timestamp alone cannot explain the source failure. New morning sales are blocked while enabled, including during pauses.
 - The accepted plan, expiry and modeled benefit refer to the same calculation revision. A manual override, shutdown, incompatible peer or expired offer clears the verified plan. Legacy SEM can still report its own target without verifying the calculation.
 - The base target, effective target and measured export are distinct. Matching the HA charge limit to a command cannot establish hardware acknowledgement. SOC and backup reserve use separate entities. Hardware minimum SOC is separate.
 - A 15 kW IEC equivalent requires all twelve standard schedule entries to match. The connection rating requires independent evidence. The simulation cap and matching readback for an enabled, conventionally mapped inverter limit are separate. A dash means unavailable.
@@ -24,7 +24,7 @@ Solar's **Today** view is available to administrators. SEM places **Model Contro
 
 לשונית **היום** ב־Solar זמינה למנהלים. ב־SEM מופיעה **בקרה לפי מודל** מתחת למדידות. יעד היצוא, תחום הסטייה, ההשהיה והצעד מוצגים יחד.
 
-- **ON** מאפשר בקרה. במצב **השהיה** מוצגת הסיבה. תחזית שגילה 30 דקות ומעלה אינה תקפה. חותמת הזמן לבדה אינה מסבירה את תקלת המקור. הפעלות חדשות למכירת בוקר חסומות גם בהשהיה כל עוד הבקרה מופעלת.
+- **ON** מאפשר בקרה. במצב **השהיה** מוצגת הסיבה. בשתי גרסאות תואמות נדרשת בדיקת מזג אוויר לפני פחות משעה. הצעה תקפה עד 30 דקות. בגרסה ישנה נשמר סף של 30 דקות גם למזג האוויר. חותמת הזמן לבדה אינה מסבירה את תקלת המקור. הפעלות חדשות למכירת בוקר חסומות גם בהשהיה כל עוד הבקרה מופעלת.
 - אישור התוכנית ב־SEM, זמן התפוגה והתועלת המשוערת מתייחסים לאותה גרסת חישוב. שינוי ידני, כיבוי, גרסאות לא תואמות או פקיעת התוקף מסתירים את התוכנית המאומתת. גרסה קודמת של SEM עשויה להציג יעד ללא אימות התוכנית.
 - יעד הבסיס, היעד הפעיל והיצוא הנמדד עשויים להיות שונים. התאמה בין מגבלת הטעינה ב־HA לפקודה אינה אישור כתיבה לממיר. מצב הטעינה ורזרבת הגיבוי נקראים מישויות שונות. סף הטעינה המזערי של הממיר נפרד מהרזרבה.
 - הספק מקביל של 15 קילוואט מוצג בהתאמה לכל 12 הערכים בטבלת IEC הרגילה. הספק החיבור המותר דורש אימות נפרד. מגבלת המודל מוצגת בנפרד מקריאת מגבלת הממיר הפעילה כאשר השיוך רגיל והערכים תואמים. מקף מציין נתון חסר.
@@ -51,3 +51,27 @@ python -m unittest discover -s tests
 node tests/test_frontend_picker.cjs
 node tests/test_frontend_switches.cjs
 ```
+
+## Open-Meteo · RU
+
+При часовом запросе Solar и SEM могут удерживать только уже принятый план до окончания его срока и максимум 30 секунд после границы часа. Новых команд в это время нет. Ошибка проверки или потеря телеметрии прекращает удержание. При включённом управлении по модели SEM читает точный максимум зарядки. Если лимит лежит вне сетки шага и его точное восстановление не подтверждено, SEM оставляет лимит без изменений, показывает паузу и сохраняет штатную цель в настройках.
+
+Счётчики и локальный пересчёт каждые пять минут не сдвигают часовую проверку. В 20:00 по местному времени Solar запрашивает данные для вечернего снимка. После сбоев повторяет через 5, 10, 20, 40 и далее 60 минут с учётом более долгого Retry-After. Время успешной проверки, получения полного ответа, изменения содержимого и локального пересчёта доступны отдельно в диагностике. При наличии валидаторов HTTP проверка может вернуть 304. Иначе Solar сверяет весь ответ. Полная сверка обязательна при смене даты и после шести часов.
+
+При сбое основного запроса до истечения трёх часов с успешной проверки доступен осторожный режим. Требуются непрерывный профиль до конца дня, свежие экспорт, SOC, резерв и лимит заряда. Действует только базовая цель SEM без новых прогнозных продаж и принудительных разрядов. По истечении срока или при пробелах прогнозное управление приостанавливается. Штатные защиты, тариф и настройки сохраняются. При перезапуске нужен новый ответ.
+
+## Open-Meteo · EN
+
+During an hourly request, Solar and SEM may retain an already accepted plan until its original expiry, for at most 30 seconds past the hour. No new control commands are issued during this hold. Failed checks or missing telemetry end the hold. With Model Control on, SEM reads an exact charge maximum. If the limit falls outside the step grid and exact restoration is unverified, SEM leaves the limit unchanged, shows a pause and preserves the configured base target.
+
+Meter events and the five-minute local calculation leave hourly checks intact. Solar schedules an evening check at 20:00 local time. Failures back off for 5, 10, 20, 40, then 60 minutes or longer if Retry-After requires it. Diagnostics distinguish successful validation, full retrieval, changed content and local calculation. HTTP validators enable 304 responses. Otherwise Solar compares the full response, also required on date rollover and after six hours.
+
+A failed primary check allows conservative operation for less than three hours since the last success. This requires coverage through today and fresh export, SOC, reserve and charge-limit readings. Only the SEM baseline applies, with no new forecast sales or forced discharges. Gaps or expiry suspend forecast control. Normal guards, tariff and settings remain in force. Restart requires a new response.
+
+## Open-Meteo · HE
+
+בבדיקה השעתית ניתן לשמור רק תוכנית שכבר אושרה, עד תום התוקף המקורי ולכל היותר 30 שניות מעבר לשעה. בזמן ההמתנה אין פקודות חדשות. כשל בבדיקה או אובדן נתונים מפסיקים את ההמתנה. בבקרה לפי מודל SEM קורא את ערך הטעינה המרבי המדויק. אם הערך חורג ממדרגות הכוונון ואין אישור לשחזור מדויק, SEM שומר את המגבלה ללא שינוי, מציג השהיה ושומר את יעד הבסיס בהגדרות.
+
+עדכוני המונים והחישוב המקומי כל חמש דקות אינם דוחים את הבדיקה השעתית. הבדיקה בערב מתוזמנת לשעה 20:00 המקומית. אחרי כשל מנסים שוב אחרי 5, 10, 20, 40 ואז 60 דקות, או מאוחר יותר לפי Retry-After. האבחון מפריד בין בדיקה מוצלחת, קבלת נתונים מלאים, שינוי בתוכן וחישוב מקומי. אם השרת מאפשר אימות HTTP תיתכן תשובת 304. אחרת מתבצעת השוואה מלאה, וכן בחילוף התאריך ואחרי שש שעות.
+
+בכשל של השירות הראשי מתאפשר מצב שמרני עד פחות משלוש שעות מהבדיקה המוצלחת האחרונה. נדרשים כיסוי עד סוף היום ונתונים עדכניים של ייצוא, טעינה, רזרבה ומגבלת טעינה. חל רק יעד הבסיס של SEM ללא מכירות חדשות לפי תחזית או פריקות כפויות. בחוסר נתונים או בתום הזמן בקרת התחזית מושהית. ההגנות, התעריף וההגדרות נשמרים. לאחר הפעלה מחדש נדרשת תשובה חדשה.
