@@ -87,7 +87,7 @@ def _goals(dates, options, size, reserve, eta, pct, high, capture):
 
 def _simulate(dates, options, start, quotas, *, target=None, hold=False, pct=90,
               high=None, capture=.8, release=False, trace_start=None, prior=None,
-              trigger=0., allow_full=False):
+              trigger=0., allow_full=False, record_flows=False):
     """Simulate actual grid priority, with continuous SOC across the local dates."""
     size, reserve, eta = _constraints(options)
     if not finite(start) or not 0 <= start <= size or not 0 <= pct <= 100:
@@ -98,6 +98,7 @@ def _simulate(dates, options, start, quotas, *, target=None, hold=False, pct=90,
     used = defaultdict(float)
     soc, stamp = start, trace_start
     days = []
+    flows = [] if record_flows else None
     last_target = prior
     changed = -1e10
     elapsed = 0.
@@ -194,6 +195,8 @@ def _simulate(dates, options, start, quotas, *, target=None, hold=False, pct=90,
             flow = spare-charge+out
             export = min(room, max(0., flow))*dt
             imported = max(0., -flow)*dt
+            if flows is not None and index == 0:
+                flows.append((pv*dt, charge*dt, out*dt, export))
             charged += charge*dt
             delivered += out*dt
             imports += imported
@@ -222,6 +225,8 @@ def _simulate(dates, options, start, quotas, *, target=None, hold=False, pct=90,
                          out=delivered, charge=charged, clip=clipped, bill=base_bill,
                          losses=charged*(1-eta)+delivered*(1/eta-1), urban=regular*rates["bonus"],
                          sale=exports*rates["price"]+regular*rates["bonus"], goal=goal))
+    if flows is not None:
+        days[0]["_flows"] = flows
     totals = {k:sum(d[k] for d in days) for k in (
         "import_kwh", "export_kwh", "losses", "charge", "out", "cost", "sale", "wear",
         "urban", "clip", "bill", "morning_kwh", "pv", "load", "cheap_import")}
@@ -261,7 +266,8 @@ def evaluate(dates, options, inputs, start, quotas, *, sem=None, trace_start=Non
     if not high or not any(finite(x) for x in high):
         high = None
     def run(**kw):
-        return _simulate(dates, options, start, quotas, trace_start=trace_start, **kw)
+        return _simulate(dates, options, start, quotas, trace_start=trace_start,
+                         record_flows=sem is None and not comparisons and inputs.get("plan_card"), **kw)
 
     def fixed(w, keep):
         return run(target=w, hold=keep)

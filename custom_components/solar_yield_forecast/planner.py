@@ -87,7 +87,7 @@ def _slots(date, now, points, options, profile, *, require_time=False):
     return slots
 
 
-def _dispatch(rows, options, rates, start, mode, morning, *, trace_start=None, control=None):
+def _dispatch(rows, options, rates, start, mode, morning, *, trace_start=None, control=None, flows=None):
     capacity = options["capacity"]
     floor = reserve_kwh(options)
     eff = math.sqrt(options["eff"] / 100)
@@ -155,6 +155,8 @@ def _dispatch(rows, options, rates, start, mode, morning, *, trace_start=None, c
             # including the DST jump or repeat and a partial first interval.
             minimum_end = rows[i + 1][4] if i + 1 < len(rows) else 1440
         flow = spare - charge + out
+        if flows is not None:
+            flows.append((pv*dt, charge*dt, out*dt, min(margin, max(0., flow))*dt))
         imports += max(0., -flow) * dt
         cost += max(0., -flow) * dt * (rates["night"] if cheap else rates["day"])
         exports += min(margin, max(0., flow)) * dt
@@ -223,6 +225,9 @@ def calculate(now, profiles, options, inputs, prior=None, sem=None):
                 dates, constrained, inputs, initial, quotas,
                 sem=sem if strict else None, trace_start=now.timestamp() if strict else None)
             result["adaptive"] = summary
+            if not strict and inputs.get("plan_card") and sem is None:
+                # The adaptive winner is distinct from the legacy daily scenarios below.
+                result["_card_day"] = trajectory[0]
             if strict:
                 for d in trajectory:
                     d.update(baseline_w=sem[0], baseline=7 if sem[1] else 6,
@@ -320,10 +325,17 @@ def calculate(now, profiles, options, inputs, prior=None, sem=None):
     for day, (_, rows, rates) in zip(result["days"], dates):
         if sem is not None:
             day["baseline_w"] = sem[0]
+        flows = ([] if sem is None and inputs.get("plan_card")
+                 and "_card_day" not in result else None)
         trace = _dispatch(rows, options, rates, soc, day["s"], day.pop("_morning"),
-                          trace_start=stamp, control=(day["target_w"], sem[1]) if sem else None)["soc_trace"]
+                          trace_start=stamp, control=(day["target_w"], sem[1]) if sem else None,
+                          flows=flows)["soc_trace"]
+        if flows is not None:
+            result["_card_day"] = dict(day, _flows=flows)
         day["soc_trace"] = trace
         stamp, soc = trace[-1][0], day["energy"]
+    if "_card_day" in result:
+        result["_card_rows"] = [rows for _, rows, _ in dates[:2]]
     return result
 
 
@@ -376,6 +388,7 @@ class DailyPlanner:
     def __init__(self, coordinator):
         self.coordinator = coordinator
         self.plan = None
+        self._recommendation = self._previous = None
         self._prior = None
         self._lock = asyncio.Lock()
         self._task = self._unsubscribe = None
@@ -407,6 +420,12 @@ class DailyPlanner:
     def start(self):
         self._unsubscribe = self.coordinator.async_add_listener(self.check)
         self.check()
+
+    def plan_card(self, manager, options, proposal):
+        """Return a compact, read-only view of already computed recommendations."""
+        from .plan_view import current_plan
+
+        return current_plan(self, manager, options, proposal, datetime.now(self.coordinator.tz))
 
     def stop(self):
         self._stopped = True
@@ -810,7 +829,7 @@ class DailyPlanner:
                 profiles = co.data.get("power_profiles_by_date", {})
                 effective = dict(options, reserve_pct=inputs.get("reserve_pct", options["reserve_pct"]))
                 contract = getattr(self.sem_manager(), "telemetry_contract", None)
-                inputs = dict(inputs, downside=self._signal(now), start_stamp=now.timestamp(),
+                inputs = dict(inputs, downside=self._signal(now), start_stamp=now.timestamp(), plan_card=True,
                               night_policy=type(contract) is int and contract == 1)
                 plan = await co.hass.async_add_executor_job(
                     calculate, now, profiles, effective, inputs, self._prior)
@@ -827,6 +846,17 @@ class DailyPlanner:
                 if (self._stopped or co.weather_error or datetime.now(co.tz).date() != now.date()
                         or settings(co.config) != options or revision != (co.data or {}).get("weather_revision")):
                     return None
+                day = plan.pop("_card_day", None)
+                rows = plan.pop("_card_rows", None)
+                if day and rows:
+                    # Never let a presentation failure suppress a dispatch decision.
+                    try:
+                        from .plan_view import recommendation
+
+                        card = recommendation(now, plan, day, rows)
+                        self._previous, self._recommendation = self._recommendation, card
+                    except Exception:
+                        _LOGGER.exception("Cannot summarize Solar recommendation")
                 self.plan = plan
                 self._last_advice = now.timestamp()
                 self._advice_key = self._advice_state(now, options)

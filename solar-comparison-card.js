@@ -941,7 +941,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-25-1';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-26-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -993,7 +993,13 @@ function modelDisplay(entity, states, connected, now=Date.now()/1000) {
   const lease=w(a.target_w)&&Number.isFinite(expiry)&&now<expiry&&expiry<=now+1800&&
     Number.isFinite(a.gain)&&a.gain>=0;
   const revision=typeof d?.revision==='string'&&/^[a-f0-9]{32}$/.test(d.revision)?d.revision:null;
-  const verified=!legacy&&compatible&&d?.restore_blocked!==true&&fresh&&peer.accepted===true&&revision&&d.running===true&&w(base);
+  const dispatch=compatible&&d?.dispatch?.schema===1?d.dispatch:null;
+  const outputs=dispatch?.outputs,explicit=!!dispatch&&Object.hasOwn(dispatch,'outputs');
+  const outputLive=(grid,night,morning)=>!explicit||(
+    Number.isFinite(dispatch.outputs_until)&&now<dispatch.outputs_until&&dispatch.outputs_until<=now+1200&&
+    dispatch.paired===true&&dispatch.owner==='solar'&&outputs?.grid===grid&&outputs.night===night&&outputs.morning===morning);
+  const verified=!legacy&&compatible&&d?.restore_blocked!==true&&fresh&&peer.accepted===true&&revision&&
+    d.running===true&&w(base)&&outputLive(true,false,false);
   const active=on&&a.model_status==='active'&&grid&&lease&&!!(legacy||verified);
   let status=a.model_status,reason=a.reason;
   if(!['restoring','error'].includes(status)){
@@ -1012,18 +1018,18 @@ function modelDisplay(entity, states, connected, now=Date.now()/1000) {
     a.target_w==null&&['paused','off','manual'].includes(status);
   const weather=compatible&&peer?.version===1?peer.weather:null;
   const updated=Number.isFinite(peer?.updated)?peer.updated:null;
-  const dispatch=compatible&&d?.dispatch?.schema===1?d.dispatch:null;
   const current=on&&fresh&&!holding&&dispatch?.paired===true&&dispatch.owner==='solar';
   const live=end=>Number.isFinite(end)&&now<end&&end<=now+1200;
   // A night decision is independent of a daytime target and of its expiry.
   const separate=dispatch&&Object.hasOwn(dispatch,'night_verified')&&reason==='night';
   const nightLive=!!(current&&separate&&status==='paused'&&dispatch.policy==='verified'&&
     dispatch.night_verified===true&&live(dispatch.night_until)&&typeof dispatch.night==='boolean'&&
-    dispatch.grid===false&&dispatch.morning!==true&&dispatch.confirmed!==true&&
+    dispatch.grid===false&&dispatch.morning!==true&&dispatch.confirmed!==true&&outputLive(false,dispatch.night,false)&&
     ((typeof dispatch.night_window==='string'&&dispatch.night_window.trim())||
      (dispatch.night_window===null&&!dispatch.night)));
   const policyLive=!!(current&&!separate&&reason!=='telemetry'&&live(dispatch.expires)&&
-    (dispatch.policy==='verified'||dispatch.confirmed===true));
+    (dispatch.policy==='verified'&&outputLive(dispatch.grid,dispatch.night,false)||
+     dispatch.confirmed===true&&outputLive(false,false,true)));
   const actionEnd=nightLive?dispatch.night_until:policyLive?dispatch.expires:null;
   const planEnd=active?Math.min(expiry,legacy?expiry:updated+limit):null;
   return {on,status,reason,active,legacy,revision,blocked,base:baseline,weather,updated,limit,
@@ -1031,7 +1037,8 @@ function modelDisplay(entity, states, connected, now=Date.now()/1000) {
     readback:active&&typeof d?.charge_readback==='boolean'?d.charge_readback:null,
     target:active?a.target_w:null, effective:active?a.target_w:usingBase?baseline:null,
     gain:active?a.gain:null, expiry:active?expiry:null,
-    deadline:actionEnd?Math.min(actionEnd,updated+limit,planEnd??Infinity):planEnd};
+    deadline:actionEnd||planEnd?Math.min(actionEnd??Infinity,planEnd??Infinity,updated==null?Infinity:updated+limit,
+      explicit?dispatch.outputs_until:Infinity):null};
 }
 
 function modelDetail(view,lang) {
@@ -1208,6 +1215,38 @@ iframe{display:block;border:0;width:100%;height:100%;min-width:0}
 .live-strip bdi{display:block;margin-top:8px;font-size:clamp(18px,1.65vw,26px)}
 .live-row{display:flex;gap:12px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);min-height:48px;padding-block:8px;font-size:15px}
 .live-columns p{margin-top:16px}
+.plan-wrap{max-width:calc(1480px + 2 * var(--gutter));margin:auto;padding:var(--gutter) var(--gutter) 0}
+#currentPlan{padding:clamp(14px,1.65vw,23px);padding-block-end:6px;container-type:inline-size}
+.plan-title,.plan-pair,.plan-past,.plan-label{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;justify-content:space-between}
+.plan-title{line-height:1.35}
+.plan-title h2{font-size:clamp(19px,1.55vw,24px)}
+.plan-label{justify-content:start;align-items:center;gap:9px}
+.plan-label b{font-size:13px;color:var(--a);border-radius:8px;padding:3px 8px;background:var(--t)}
+#currentPlan [data-state=accepted] .plan-label b{color:var(--good);background:color-mix(in srgb,var(--good) 10%,var(--card))}
+.plan-pair{align-items:stretch;gap:16px;margin-block:14px}
+.plan-pair>div{flex:1;min-width:0}
+.plan-pair>div+div{border-inline-start:1px solid var(--line);padding-inline-start:16px}
+#currentPlan p{margin:4px 0;line-height:1.45;font-size:14px}
+#currentPlan bdi{unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+.plan-pair h3{margin-top:2px;font-size:16px}
+.plan-pair [data-state=accepted] h3{color:var(--good)}
+.plan-pair [data-state=paused] h3,.plan-stale{color:var(--gold)}
+.plan-flows{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--soft);border-radius:12px;gap:12px;padding:12px 14px}
+.plan-flows bdi{display:block;font-size:clamp(16px,1.4vw,20px);font-weight:650;line-height:1.4}
+.plan-flows small{line-height:1.4}
+#currentPlan summary{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--a);border-radius:8px;padding:4px 0;list-style:none}
+#currentPlan summary::before{content:"";width:8px;height:8px;border-inline-end:2px solid;border-block-end:2px solid;transform:rotate(45deg);margin:0 5px 3px;flex:none}
+#currentPlan summary::-webkit-details-marker{display:none}
+#currentPlan details[open]>summary::before{transform:rotate(225deg);margin-block:4px 0}
+#currentPlan details{border-top:1px solid var(--line)}
+#currentPlan .plan-values{display:flex;flex-wrap:wrap;gap:3px 18px;line-height:1.5;margin:10px 0}
+.plan-past{padding-block:6px;border-top:1px solid var(--line);color:var(--mut)}
+.plan-past bdi{color:var(--ink);font-weight:600}
+@container(max-width:715px){
+  .plan-pair{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-block:10px}
+  .plan-pair>div+div{padding:10px 0 0;border:none;border-top:1px solid var(--line)}
+  .plan-flows{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 12px;gap:9px}
+}
 @media(max-width:1220px){.live-strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.live-columns{grid-template-columns:minmax(0,1fr)}.live-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.today,.live-strip,.live-columns{gap:9px}.live-strip section{padding:12px}.live-row{font-size:14px}}
 .forecast{padding:24px var(--gutter) max(32px,env(safe-area-inset-bottom));max-width:calc(1440px + 2 * var(--gutter));margin:auto}
@@ -1290,7 +1329,8 @@ dialog:dir(rtl){--slide:100%}
         </div></header>
         <div id="modelControl" hidden><div><strong id="modelTitle"></strong><small id="modelStatus" role="status"></small></div>
           <button id="modelSwitch" role="switch" aria-checked="false" aria-labelledby="modelTitle" aria-describedby="modelStatus" disabled>OFF</button></div>
-        <main><div class="today" hidden></div><div class="forecast"><details class="surface guide"><summary></summary><p></p></details></div></main>
+        <main><div class="plan-wrap" hidden><section class="surface" id="currentPlan" aria-labelledby="currentPlanTitle"></section></div>
+          <div class="today" hidden></div><div class="forecast"><details class="surface guide"><summary></summary><p></p></details></div></main>
       </div>
     </div>`;
     const $=this.$=selector=>this.shadowRoot.querySelector(selector);
@@ -1353,6 +1393,7 @@ dialog:dir(rtl){--slide:100%}
     this._observer.disconnect();clearInterval(this._rollover);
     document.removeEventListener('visibilitychange',this._resumeView);
     clearTimeout(this._todayTimer);clearTimeout(this._planTimer);
+    clearTimeout(this._currentTimer);
   }
   _siteDay(){
     try{
@@ -1438,6 +1479,7 @@ dialog:dir(rtl){--slide:100%}
     this._page=page;
     this._paintShell();
     $('main').scrollTop=0;
+    if(page===7)this._loadToday();
     if(page===-2){
       this._loadToday();
     }else if(page===-1){
@@ -1450,7 +1492,8 @@ dialog:dir(rtl){--slide:100%}
   }
   _sendView(navigate=false){
     if(this._page<0||!this._canReport())return;
-    this._viewPort?.postMessage({page:this._page,lang:this._lang,dark:this._isDark(),navigate});
+    this._viewPort?.postMessage({page:this._page,lang:this._lang,dark:this._isDark(),navigate,
+      currentCard:this._page===7&&this._today?.current_plan?.version===1});
   }
   _paintShell(){
     const $=this.$,can=this._canReport(),night=this._isDark(),lang=this._lang;
@@ -1471,7 +1514,7 @@ dialog:dir(rtl){--slide:100%}
     const settings=$('.settings');
     settings.hidden=!this._hass.user?.is_admin;
     this._label(settings,$('.settings span').textContent=this._t('Настройки|Settings|הגדרות'));
-    $('.rail-bottom small').textContent='Solar Yield · v1.25.1';
+    $('.rail-bottom small').textContent='Solar Yield · v1.26.0';
     $('#uiLanguage option').textContent=this._t('Авто|Auto|אוטומטי');
     $('#uiLanguage').value=this._card._languageChoice();
     $('.lang span').textContent=shell.lang.toUpperCase();
@@ -1494,15 +1537,29 @@ dialog:dir(rtl){--slide:100%}
     this._paintModel();
   }
   async _loadToday(){
-    if(this._page!==-2||!this._canReport())return;
+    if(![-2,7].includes(this._page)||!this._canReport()||document.hidden)return;
+    this._todaySeen=this._todayToken();
     const id=this._identity, request=this._todayRequest={};
+    const hadCard=this._today?.current_plan?.version===1;
     const current=()=>id===this._identity&&request===this._todayRequest&&this._canReport();
     try{
       const path='solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/today';
       const context=await this._hass.callApi('GET',path);
       if(current())this._today=context?.version===1?context:null;
     }catch{if(current())this._today=null}
-    if(current())this._paintToday();
+    if(current()){
+      this._todaySeen=this._todayToken();
+      this._paintToday();
+      if(this._page===7&&hadCard!==(this._today?.current_plan?.version===1)){
+        this._sendView();
+        this._paintModel();
+      }
+    }
+  }
+  _todayToken(){
+    const id=this._today?.model_entity_id,state=this._modelState(id||null),p=state?.dispatch;
+    return JSON.stringify([id,this._hass.connected,state?.on,state?.revision,state?.updated,
+      p?.policy,p?.revision,p?.night_verified,p?.confirmed]);
   }
   _expiry(view,timer,callback){
     clearTimeout(this[timer]);
@@ -1510,7 +1567,247 @@ dialog:dir(rtl){--slide:100%}
     if(due&&this.isConnected)
       this[timer]=setTimeout(callback,Math.max(1,due*1000-Date.now()+1));
   }
+  _paintCurrent(){
+    const wrap=this.$('.plan-wrap'),box=this.$('#currentPlan'),ctx=this._today,data=ctx?.current_plan;
+    wrap.hidden=!this._canReport()||![-2,7].includes(this._page)||data?.version!==1;
+    if(wrap.hidden){clearTimeout(this._currentTimer);return}
+    const lang=['ru','en','he'][this._lang],tr=words=>this._t(words);
+    const v=this._modelState(ctx.model_entity_id||null),p=v?.dispatch;
+    const s=data.current,prior=data.previous,sem=data.sem,now=Date.now()/1000;
+    const stamp=x=>typeof x==='string'&&/(Z|[+-]\d\d:\d\d)$/.test(x)?Date.parse(x)/1000:NaN;
+    const rev=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
+    const short=x=>rev(x)?'#'+x.slice(0,8):'—';
+    const zone=this._config().time_zone||this._hass.config?.time_zone||data.timezone;
+    const when=(iso,date=false)=>Number.isFinite(stamp(iso))?
+      new Date(stamp(iso)*1000).toLocaleString(lang,{timeZone:zone,day:date?'2-digit':undefined,
+        month:date?'2-digit':undefined,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):'—';
+    const finite=x=>Number.isFinite(x)&&x>=0;
+    const amount=(x,unit,n=2)=>finite(x)?x.toLocaleString(lang,{maximumFractionDigits:n})+' '+unit:'—';
+    const power=x=>finite(x)?amount(x/1000,tr('кВт|kW|קילוואט'),3):'—';
+    const energy=x=>amount(x,tr('кВт·ч|kWh|קוט״ש'));
+    const pct=x=>x<=100?amount(x,'%',1):'—';
+    const money=x=>amount(x,'₪');
+    const valid=rev(s?.revision)&&Number.isFinite(stamp(s.at));
+    const end=Math.min(stamp(s?.at)+1200,stamp(data.valid_until));
+    const fresh=valid&&data.fresh===true&&this._hass.connected!==false&&stamp(s.at)<=now&&now<end;
+    const until=stamp(sem?.until),kind=sem?.kind;
+    const day=kind==='day'&&v?.active&&!v.legacy&&sem.target_w===v.target&&sem.revision===v.revision&&
+      sem.offer_revision===sem.revision&&sem.offer_target_w===sem.target_w&&until<=v.expiry+.001;
+    const night=kind==='night'&&v?.nightLive&&sem.revision===p.revision&&sem.night===p.night&&
+      sem.night_window===p.night_window&&until<=p.night_until+.001;
+    const morning=kind==='morning'&&v?.policyLive&&p.policy==='morning'&&p.morning===true&&p.confirmed===true&&
+      sem.revision===p.revision&&stamp(sem.start)<=now&&until<=p.expires+.001;
+    // The planner's simulation and SEM's dispatch have independent revisions.
+    // A matching power or time is never enough to confirm either lease.
+    const accepted=!!(v?.on&&sem?.status==='accepted'&&rev(sem.revision)&&stamp(sem.at)<=now&&until>now&&
+      (day||night||morning)&&(!p||!Object.hasOwn(p,'outputs')||until<=p.outputs_until+.001));
+    const manual=!!v&&!v.on;
+    const pending=!!(v?.on&&!accepted&&(sem?.status==='pending'||v.active||v.nightLive||v.status==='waiting'));
+    const status=accepted?'accepted':manual?'manual':pending?'pending':'paused';
+    const cost=night&&accepted&&p.night_window&&ctx.cost?.revision===p.revision&&
+      ctx.cost.window===p.night_window&&ctx.cost.expires>now?ctx.cost:null;
+    const deadline=Math.min(...[v?.deadline,until,end,cost?.expires].filter(t=>Number.isFinite(t)&&t>now));
+    this._expiry(Number.isFinite(deadline)?{deadline}:null,'_currentTimer',()=>this._paintCurrent());
+    const key=JSON.stringify([this._page,this._modelId,lang,zone,data,v,status,fresh,cost]);
+    if(key===this._currentKey)return;
+    this._currentKey=key;
+    const open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.className));
+    const focus=this.shadowRoot.activeElement?.closest('details')?.className;
+    const add=(parent,tag,cls='',text=null)=>{
+      const el=document.createElement(tag);
+      if(cls)el.className=cls;
+      if(text!=null)el.textContent=text;
+      parent.append(el);
+      return el;
+    };
+    const line=(parent,parts,cls='')=>add(parent,'p',cls,parts.filter(Boolean).join(' · '));
+    const details=(name,title)=>{
+      const part=add(box,'details',name);
+      part.open=open.has(name);
+      const button=add(part,'summary','',title);
+      if(focus===name)button.focus({preventScroll:true});
+      return part;
+    };
+    const items=(parent,values)=>{
+      const list=add(parent,'div','plan-values');
+      for(const [title,value] of values){
+        if(value==null)continue;
+        const row=add(list,'span','',tr(title)+' ');
+        add(row,'bdi','',value);
+      }
+    };
+    box.replaceChildren();
+    const title=add(box,'div','plan-title');
+    title.dataset.state=status;
+    const label=add(title,'div','plan-label');
+    add(label,'h2','',tr('Текущий план|Current plan|תוכנית נוכחית')).id='currentPlanTitle';
+    if(this._page!==7||!this._modelId)add(label,'b','',!v?tr('Нет связи|Unavailable|אין חיבור'):manual?
+      tr('OFF · Вручную|OFF · Manual|כבוי · ידני'):tr('ON · По модели|ON · Model control|פעיל · לפי המודל'));
+    if(valid){
+      const meta=add(title,'small','',tr('Расчёт|Calculated|חישוב')+' · '+when(s.at,true)+' · ');
+      add(meta,'bdi','',short(s.revision)).title=s.revision;
+    }
+    const pair=add(box,'div','plan-pair');
+    const advice=add(pair,'div','plan-advice'),execution=add(pair,'div','plan-execution');
+    execution.dataset.state=status;
+    add(execution,'small','',tr('Управление SEM|SEM control|בקרת SEM'));
+    const toggles=outputs=>[
+      ['Экспорт|Export|יצוא','grid'],['Сохранение ночью|Night hold|שמירה בלילה','night'],
+      ['Утренний разряд|Morning discharge|פריקת בוקר','morning']
+    ].map(([text,k])=>tr(text)+' '+(typeof outputs?.[k]==='boolean'?outputs[k]?'ON':'OFF':'—'));
+    const untilText=tr('до|until|עד')+' '+when(sem?.until);
+    if(accepted){
+      const mode=day?tr('Цель экспорта|Export target|יעד יצוא')+' '+power(sem.target_w):
+        night?tr(!p.night_window?'Вне часов скидки|Outside discount hours|מחוץ לשעות ההנחה':
+          sem.night?'Сохранить заряд ночью|Hold charge overnight|שמירה על הטעינה בלילה':
+          'Без удержания заряда|No night hold|ללא שמירת טעינה'):
+          tr('Утренний разряд|Morning discharge|פריקת בוקר');
+      add(execution,'h3','',mode+' · '+untilText);
+      const acceptedLine=line(execution,[tr('Принято SEM|Accepted by SEM|אושר על ידי SEM'),
+        Number.isFinite(stamp(sem.at))?tr('расчёт|issued|חושב')+' '+when(sem.at):null,short(sem.revision)]);
+      acceptedLine.title=sem.revision;
+      if(morning)line(execution,[power(sem.power_w),energy(sem.energy_dc)+' DC',
+        tr('Остановить при|Stop at|עצירה ב־')+' '+pct(sem.stop_pct)]);
+      if(p?.outputs)line(execution,toggles(p.outputs));
+    }else if(manual){
+      add(execution,'h3','',tr('Действуют ручные настройки|Manual settings apply|הגדרות ידניות בתוקף'));
+      if(p?.paired)line(execution,toggles({grid:p.manual_grid,night:p.manual_night,morning:p.manual_morning}));
+      line(execution,[tr('Solar показывает только расчёт.|Solar provides estimates only.|Solar מציג חישוב בלבד.')]);
+    }else{
+      add(execution,'h3','',pending?tr('Ждём подтверждения SEM|Waiting for SEM confirmation|ממתינים לאישור SEM'):
+        this._statusText(v));
+      if(pending&&rev(sem?.revision)&&sem.status==='pending')
+        line(execution,[tr('Последнее сообщение SEM|Last reported by SEM|דיווח אחרון של SEM'),short(sem.revision),kind==='day'?power(sem.target_w):null]);
+      if(pending&&rev(sem?.offer_revision))
+        line(execution,[tr('Новое предложение|New offer|הצעה חדשה'),short(sem.offer_revision),kind==='day'?power(sem.offer_target_w):null]);
+      if(v?.on&&!pending)line(execution,[tr('Нет подтверждённого плана|No confirmed plan|אין תוכנית מאושרת')]);
+    }
+    add(advice,'small',fresh?'':'plan-stale',tr(!valid?'Рекомендация Solar|Solar recommendation|המלצת Solar':
+      fresh?'Расчёт Solar до полуночи|Solar estimate until midnight|תחזית Solar עד חצות':
+      'Прошлый расчёт · данные устарели|Previous estimate · outdated|חישוב קודם · הנתונים אינם עדכניים'));
+    if(!valid){
+      add(advice,'h3','',tr('Пока нет расчёта|No calculation yet|עדיין אין חישוב'));
+      return;
+    }
+    const strategy=x=>{
+      const options={
+        base:'Приоритет экспорта|Export priority|עדיפות ליצוא',
+        mean:'По средней нагрузке|Average demand|לפי צריכה ממוצעת',
+        mean_hold:'Средняя нагрузка и ночной резерв|Average demand and night hold|צריכה ממוצעת ושמירת טעינה בלילה',
+        p75:'Запас для высокой нагрузки · P75|Higher demand buffer · P75|מרווח לצריכה גבוהה · P75',
+        p75_hold:'Запас P75 и ночной резерв|P75 buffer and night hold|מרווח P75 ושמירת טעינה בלילה',
+        0:'Самопотребление|Self-consumption|צריכה עצמית',
+        4:'Сохранить заряд ночью|Hold charge overnight|שמירה על הטעינה בלילה',
+        5:'Ночная зарядка|Night charging|טעינת לילה',
+        6:'Сначала экспорт|Export first|יצוא תחילה',
+        7:'Экспорт и ночной резерв|Export and night hold|יצוא ושמירת טעינה בלילה',
+        8:'50% лимита экспорта|50% of export limit|50% ממגבלת היצוא',
+        9:'75% лимита экспорта|75% of export limit|75% ממגבלת היצוא'
+      };
+      const key=x.strategy==='fixed'?x.mode:x.strategy;
+      return Object.hasOwn(options,key)?tr(options[key]):'—';
+    };
+    add(advice,'h3','',strategy(s));
+    const horizon=Number.isInteger(s.horizon)&&s.horizon>0?
+      s.horizon+' '+tr('дн.|days|ימים'):null;
+    if(s.reason==='gain'&&finite(s.gain)){
+      line(advice,[tr('Выгода к расчётной базе|Gain over simulation baseline|שיפור מול תרחיש הבסיס')+' '+money(s.gain),horizon]);
+    }else if(s.reason==='baseline'){
+      line(advice,[tr('Нет достаточной выгоды от смены стратегии|No material gain from switching|אין תועלת מספקת בשינוי התוכנית'),
+        finite(s.threshold)?tr('порог|threshold|סף')+' '+money(s.threshold):null,horizon]);
+    }else if(s.reason==='fixed'){
+      line(advice,[tr('Выбор из фиксированных стратегий|Selected from fixed strategies|בחירה מתוך אסטרטגיות קבועות')]);
+    }
+    const windows=Array.isArray(s.windows)?s.windows.filter(w=>stamp(w?.end)>stamp(w?.start)):[];
+    const kinds={pv:'Генерация|PV energy|ייצור',charge:'Заряд|Charge|טעינה',
+      discharge:'Разряд|Discharge|פריקה',export:'Экспорт|Export|יצוא',discount:'Скидка|Discount|הנחה'};
+    const range=w=>when(w.start)+'–'+when(w.end)+(w.start.slice(0,10)!==w.end.slice(0,10)?' (+1)':'');
+    const flows=add(box,'div','plan-flows');
+    for(const [kind,name] of Object.entries(kinds)){
+      const slots=windows.filter(w=>w.kind===kind),first=slots[0];
+      if(kind==='discount'){
+        if(first){
+          const discount=add(advice,'p','',tr(name)+' ');
+          add(discount,'bdi','',range(first)).dir='ltr';
+          if(typeof s.hold==='boolean')discount.append(' · '+
+            tr(s.hold?'сохранить заряд|hold charge|שמירת טעינה':'без удержания|no hold|ללא שמירת טעינה'));
+        }
+        continue;
+      }
+      const tile=add(flows,'div','');
+      tile.dataset.flow=kind;
+      add(tile,'small','',tr(name));
+      add(tile,'bdi','',energy(s[kind+'_kwh']));
+      const more=slots.length-1+(Number.isSafeInteger(s.windows_more?.[kind])?s.windows_more[kind]:0);
+      if(first)add(tile,'small','',range(first)+(more>0?' · +'+more:'')).dir='ltr';
+    }
+    items(box,[
+      ['Цель SOC к закату|Sunset SOC target|יעד טעינה לשקיעה',finite(s.sunset_pct)?pct(s.sunset_pct):null],
+      ['SOC к полуночи|Midnight SOC|טעינה בחצות',pct(s.end_pct)],
+      [s.reserve_source==='manual'?'Резерв в модели|Model reserve|רזרבה במודל':'Резерв|Backup reserve|רזרבה',pct(s.reserve_pct)],
+      ['Импорт|Import|יבוא',energy(s.import_kwh)]
+    ]);
+    const more=details('plan-schedule',tr('Время и параметры|Times and settings|שעות והגדרות'));
+    const forecast=modelForecast(v,this._lang,zone);
+    line(more,[forecast,zone]);
+    if(accepted&&day)line(more,[
+      tr('Выгода к базовой цели SEM|Estimated gain over SEM base|תועלת לעומת בסיס SEM')+' '+money(v.gain),
+      tr('Сверка лимита зарядки в HA|HA charge limit readback|בדיקת מגבלת הטעינה ב־HA')+' '+(v.readback===null?'—':
+        tr(v.readback?'совпадает|matches|תואמת':'расхождение|mismatch|אינה תואמת'))]);
+    if(accepted)line(more,[tr('Подтверждение плана в SEM само по себе не доказывает запись в инвертор.|SEM acceptance alone does not prove a device write.|אישור SEM לבדו אינו מעיד על כתיבה לממיר.')]);
+    if(cost&&[cost.purchase,cost.missed,cost.wear,cost.battery].every(finite)){
+      line(more,[tr('Цена за кВт·ч|Cost per kWh|מחיר לקוט״ש'),
+        tr('Сеть|Grid|רשת')+' '+amount(cost.purchase,'₪',5),
+        tr('Батарея|Battery|סוללה')+' '+amount(cost.battery,'₪',5)+' = '+
+        tr('упущенная продажа|foregone export|ויתור על יצוא')+' '+amount(cost.missed,'₪',5)+' + '+
+        tr('износ|wear|בלאי')+' '+amount(cost.wear,'₪',5)]);
+    }
+    items(more,[
+      ['Базовая цель SEM|SEM base target|יעד בסיס ב־SEM',power(v?.base)],
+      ['Действующая цель SEM|Effective SEM target|יעד SEM בפועל',power(v?.effective)],
+      ['Стартовая цель экспорта в расчёте|Initial simulated export target|יעד יצוא ראשוני בהדמיה',power(s.target_w)],
+      ['База расчёта|Simulation baseline|בסיס ההדמיה',finite(s.base_w)?power(s.base_w):null],
+      ['Начальный SOC|Opening SOC|טעינה התחלתית',pct(s.soc_pct)],
+      ['Нижняя граница SOC|SOC floor|סף טעינה תחתון',pct(s.floor_pct)],
+      ['Прогноз SOC к закату|Projected sunset SOC|תחזית טעינה בשקיעה',finite(s.predicted_sunset_pct)?pct(s.predicted_sunset_pct):null],
+      ['Утренний разряд в расчёте|Simulated morning discharge|פריקת בוקר בהדמיה',energy(s.morning_kwh)],
+      ['Заряд из сети в расчёте|Simulated grid charge|טעינה מהרשת בהדמיה',energy(s.grid_kwh)]
+    ]);
+    line(more,[tr('Окна по расчёту · энергия AC|Estimated windows · AC energy|חלונות משוערים · אנרגיית AC'),
+      tr(s.source==='meters'?'нагрузка по счётчикам|meter-based load|צריכה לפי מונים':
+        'нагрузка по модели|modeled demand|צריכה לפי המודל')]);
+    const compare=(parent,name,value)=>{
+      const row=add(parent,'div','plan-past');
+      add(row,'span','',tr(name));
+      const number=add(row,'bdi','',value);
+      if(/^\d\d:\d\d/.test(value))number.dir='ltr';
+    };
+    for(const w of windows){
+      if(!Object.hasOwn(kinds,w.kind))continue;
+      compare(more,kinds[w.kind],range(w)+(finite(w.kwh)?' · '+energy(w.kwh):''));
+    }
+    for(const [kind,count] of Object.entries(s.windows_more||{})){
+      if(Object.hasOwn(kinds,kind)&&Number.isSafeInteger(count)&&count>0)
+        compare(more,kinds[kind],tr('Дополнительные интервалы|Additional windows|חלונות נוספים')+' · '+count);
+    }
+    if(!rev(prior?.revision)||prior.revision===s.revision||!(stamp(prior.at)<stamp(s.at)))return;
+    const old=details('plan-previous',tr('Предыдущий расчёт|Previous calculation|חישוב קודם')+
+      ' · '+when(prior.at,true)+' · '+short(prior.revision));
+    old.querySelector('summary').title=prior.revision;
+    line(old,[tr('Было и стало. Каждый расчёт охватывает остаток своего дня.|Before and after. Each calculation covers the remainder of its day.|לפני ואחרי. כל חישוב מתייחס ליתרת היום שלו.')]);
+    const change=(name,format,key)=>{
+      const value=x=>key?format(x[key]):format(x);
+      const a=value(prior),b=value(s);
+      if(a!=='—'||b!=='—')compare(old,name,a===b?a:a+(this._lang===2?' ← ':' → ')+b);
+    };
+    change('Стратегия|Strategy|אסטרטגיה',strategy);
+    change('Цель экспорта в расчёте|Simulated export target|יעד יצוא בהדמיה',power,'target_w');
+    for(const k of ['pv','charge','discharge','export'])change(kinds[k],energy,k+'_kwh');
+    change('Цель SOC к закату|Sunset SOC target|יעד טעינה לשקיעה',pct,'sunset_pct');
+    change('SOC к полуночи|Midnight SOC|טעינה בחצות',pct,'end_pct');
+  }
   _paintToday(){
+    this._paintCurrent();
     if(this._page!==-2||!this._canReport())return;
     const box=this.$('.today'), ctx=this._today||{}, states=this._hass.states||{};
     const config=solarPanelCardConfig(this._config()),lang=['ru','en','he'][this._lang];
@@ -1570,7 +1867,8 @@ dialog:dir(rtl){--slide:100%}
     const cost=valid&&windowId&&v.dispatch.revision===ctx.cost?.revision&&windowId===ctx.cost?.window&&
       Number.isFinite(ctx.cost?.expires)&&ctx.cost.expires>Date.now()/1000?ctx.cost:null;
     this._expiry(cost?{deadline:Math.min(v.deadline,cost.expires)}:v,'_todayTimer',()=>this._paintToday());
-    const key=JSON.stringify([lang,v?.on,v?.status,status,forecast,metrics,rows,limits,advice,v?.dispatch,valid,cost]);
+    const hasCard=ctx.current_plan?.version===1;
+    const key=JSON.stringify([lang,v?.on,v?.status,status,forecast,metrics,rows,limits,advice,v?.dispatch,valid,cost,hasCard]);
     if(key===this._todayKey)return;
     this._todayKey=key;
     const add=(parent,tag,cls,value)=>{
@@ -1582,6 +1880,7 @@ dialog:dir(rtl){--slide:100%}
     };
     box.replaceChildren();
     const banner=add(box,'section','live-banner');
+    banner.hidden=hasCard;
     banner.dataset.mode=v?.nightLive?'night':v?.status||'unknown';
     add(banner,'b','',tr('Управление по модели|Model control|בקרה לפי המודל')+' · '+(v?v.on?'ON':'OFF':'—'));
     add(banner,'h2','',status);
@@ -1622,7 +1921,7 @@ dialog:dir(rtl){--slide:100%}
       }
       add(part,'p','',tr(help));
     };
-    group('Экспорт в сеть|Grid export|יצוא לרשת',rows,confirmed?
+    if(!hasCard)group('Экспорт в сеть|Grid export|יצוא לרשת',rows,confirmed?
       'SEM принял цель. Сверка в HA не подтверждает запись на инверторе. Выгода расчётная.|SEM accepted the target. HA readback cannot confirm an inverter write. The benefit is estimated.|SEM אישר את היעד. קריאת HA אינה מאשרת כתיבה לממיר. התועלת משוערת.':
       'Активный план не подтверждён. Сценарии на месяц доступны в разделе «Оптимизация».|No confirmed active plan. See Optimization for monthly scenarios.|אין תוכנית פעילה מאושרת. תרחישים חודשיים זמינים במיטוב.');
     if(advice?.goal){
@@ -1730,8 +2029,10 @@ dialog:dir(rtl){--slide:100%}
     const detail=state?.reason==='weather'?modelForecast(state,this._lang,this._config().time_zone||this._hass.config?.time_zone):'';
     const paused=on&&!state.active&&state.base!=null?
       ' · '+this._t('База SEM|SEM base|בסיס SEM')+' '+state.base+' W':'';
+    const card=this._page===7&&this._today?.current_plan?.version===1;
     const message=this._modelError?this._t('Команда не подтверждена. Проверьте SEM.|Unconfirmed. Check SEM.|אין אישור. בדקו את SEM.'):
       this._modelBusy?this._t('Ждём подтверждения SEM…|Waiting for SEM…|ממתינים לאישור SEM…'):
+      card?this._t('Импорт остаётся под ручным управлением|Import stays under manual control|היבוא נשאר בשליטה ידנית'):
       this._statusText(state)+(detail?' · '+detail:'')+paused;
     if($('#modelStatus').textContent!==message)$('#modelStatus').textContent=message;
     $('#modelTitle').textContent=label;
@@ -1803,7 +2104,7 @@ dialog:dir(rtl){--slide:100%}
     const active=()=>this._canReport()&&this._balance===pane&&this._hass.user.id===user&&this._config().entry_id===entry;
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.25.1'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.26.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');
@@ -1821,6 +2122,7 @@ dialog:dir(rtl){--slide:100%}
       this._modelSeen=this._modelToken();
       this._modelError=false;
       this._paintModel();
+      this._paintCurrent();
       data.daily_plan=this._checkedPlan(data);
       delete data.model_entity_id;
       const now=Number(data.today.slice(0,4));
@@ -1916,6 +2218,10 @@ dialog:dir(rtl){--slide:100%}
     if(!this._canReport()||this._identity!==identity){
       this._today=this._todayKey=this._todayRequest=null;
       $('.today').replaceChildren();
+      this._currentKey=this._todaySeen=null;
+      $('#currentPlan').replaceChildren();
+      $('.plan-wrap').hidden=true;
+      clearTimeout(this._currentTimer);
       clearTimeout(this._todayTimer);clearTimeout(this._planTimer);
       this._balance?.remove();
       this._balance=null;
@@ -1960,6 +2266,7 @@ dialog:dir(rtl){--slide:100%}
       this._sendView();
     }
     this._paintToday();
+    if(this._today?.current_plan?.version===1&&this._todaySeen!==this._todayToken())this._loadToday();
     help.dir=language===2?'rtl':'ltr';
     help.querySelector('summary').textContent=['Как читать прогноз','Reading the forecast','איך לקרוא את התחזית'][language];
     help.querySelector('p').textContent=[

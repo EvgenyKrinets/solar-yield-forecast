@@ -207,12 +207,174 @@ async function check(browser,lang,desktop){
   },{desktop});
 }
 
+// The admin-only plan is rendered by the host. It never enters the monthly sandbox.
+async function currentPlan(browser,lang,desktop){
+  await mount(browser,lang,false,async({page,panel})=>{
+    await panel.evaluate(host=>{
+      const api=host.hass.callApi,id='switch.test_plan',base=host.hass;
+      const at=Date.now()/1000,date='2026-10-24',zone='+03:00';
+      const iso=t=>new Date(t*1000).toISOString();
+      const windowOf=(kind,start,end,kwh)=>({kind,start:date+'T'+start+':00'+zone,
+        end:(kind==='discount'?'2026-10-25':date)+'T'+end+':00'+(kind==='discount'?'+02:00':zone),kwh});
+      const snapshot={revision:'a'.repeat(32),at:iso(at-300),date,strategy:'p75_hold',reason:'gain',
+        horizon:3,gain:1.49,threshold:.17,source:'meters',soc_pct:65,reserve_pct:10,floor_pct:12,
+        target_w:8500,base_w:14000,hold:true,charge_kwh:4.82,discharge_kwh:7.23,export_kwh:13.9,
+        import_kwh:1.94,pv_kwh:22.31,end_pct:53,sunset_pct:65,predicted_sunset_pct:76,
+        grid_kwh:0,morning_kwh:0,windows:[
+          windowOf('pv','14:55','17:15',22.31),windowOf('charge','15:00','16:45',4.82),
+          windowOf('discharge','17:30','23:01',7.23),windowOf('export','14:55','16:30',13.9),
+          windowOf('discount','23:01','06:59')
+        ],windows_more:{}};
+      const sem={kind:'day',status:'accepted',revision:'c'.repeat(32),target_w:7500,at:iso(at-120),
+        until:iso(at+860),offer_revision:'c'.repeat(32),offer_target_w:7500};
+      const data={version:1,model_entity_id:id,cap_kw:16,iec_reference_kw:15,permitted_kw:14,
+        soc:'sensor.level',reserve:'number.backup',export:'sensor.export_power',
+        current_plan:{version:1,timezone:'Asia/Jerusalem',
+        fresh:true,now:iso(at),valid_until:iso(at+900),current:snapshot,
+        previous:{...snapshot,revision:'b'.repeat(32),at:iso(at-1200),strategy:'base',export_kwh:16},sem}};
+      window.calls=[];
+      window.todayRequests=0;
+      window.publishPlan=(reason='active',changes={},delta={},extra={})=>{
+        data.current_plan={...data.current_plan,...changes};
+        const active=reason==='active',manual=reason==='off';
+        const dispatch={schema:1,paired:true,owner:manual?'manual':'solar',policy:'verified',grid:active,
+          manual_grid:true,manual_night:false,manual_morning:false,revision:'e'.repeat(32),
+          expires:at+860,outputs_until:at+860,outputs:{grid:active,night:false,morning:false},...delta};
+        const entity={state:manual?'off':'on',attributes:{sem_model_control:true,reason,
+          model_status:manual?'off':active?'active':'paused',expires_at:active?at+860:null,
+          target_w:active?7500:null,gain:active?0.54:null,display:{version:1,base_w:2000,grid:active,running:active,
+            revision:active?'c'.repeat(32):null,dispatch,charge_readback:true,
+            solar:{version:1,weather_contract:2,weather:'fresh',accepted:active,updated:at-150}}}};
+        const sample=(x,unit='W')=>({state:String(x),attributes:{unit_of_measurement:unit}});
+        host.hass={...base,states:{...base.states,[id]:entity,
+          'sensor.level':sample(65,'%'),'number.backup':sample(10,'%'),
+          'sensor.total_dc_power':sample(9.8,'kW'),'sensor.import_power':sample(0),
+          'sensor.export_power':sample(7350),'sensor.daily_pv_generation':sample(54.1,'kWh'),
+          'sensor.export_power_limit':sample(16500),'number.export_power_limit':sample(16500),
+          'switch.export_power_limit':{state:'on'}},...extra,
+          callService:(...args)=>calls.push(args),
+          callApi:async(method,url)=>{
+            if(method!=='GET'){calls.push({method,url});throw Error('Unexpected write')}
+            if(url.endsWith('/today')){
+              window.todayRequests++;return structuredClone(data);
+            }
+            const payload=await api(method,url);
+            return url.endsWith('/current')?{...payload,model_entity_id:id,model_enabled:!manual}:payload;
+          }};
+      };
+      window.fixturePlan={snapshot,sem,at,iso};
+      window.publishPlan();
+    });
+    const tap=async el=>desktop?el.click():el.tap();
+    const navigate=async id=>{
+      if(!desktop)await panel.locator('#openNav').tap();
+      const item=panel.locator('[data-page="'+id+'"]');
+      if(!await item.isVisible())await tap(panel.locator('#more'));
+      await tap(item);
+    };
+    const plan=panel.locator('#currentPlan'),execution=plan.locator('.plan-execution');
+    const fits=async()=>assert.ok(await plan.evaluate(el=>[el,el.parentElement,el.closest('main'),
+      ...el.querySelectorAll('.plan-pair,.plan-flows,details[open],summary')].every(n=>
+        n.clientWidth+1>=n.scrollWidth&&(!n.matches('summary')||n.clientHeight>=44))));
+    const shot=async name=>{
+      if(process.env.PREVIEW_DIR)await page.screenshot({scale:'css',path:path.join(process.env.PREVIEW_DIR,
+        'current-plan-'+name+'-'+(desktop?'desktop':'iphone')+'-'+lang+'.png')});
+    };
+    await navigate(-2);
+    await plan.locator('.plan-execution[data-state=accepted]').waitFor();
+    assert.equal(await plan.evaluate(el=>getComputedStyle(el).direction),lang==='he'?'rtl':'ltr');
+    assert.match(await plan.innerText(),{ru:/Текущий план/,en:/Current plan/,he:/תוכנית נוכחית/}[lang]);
+    for(const pattern of [/#aaaaaaaa/,/#cccccccc/,/P75/,/14:55/,/15:00–16:45/,/23:01–06:59/,/7[.,]5/,/4[.,]82/,/65\s*%/])
+      assert.match(await plan.innerText(),pattern);
+    assert.equal(await panel.locator('.live-banner:visible').count(),0);
+    await fits();
+    await shot('active');
+    const previous=plan.locator('.plan-previous');
+    await tap(previous.locator('summary'));
+    assert.match(await previous.innerText(),/16.*[←→].*13[.,]9/);
+    await tap(plan.locator('.plan-schedule summary'));
+    await fits();
+    assert.match(await plan.innerText(),/8[.,]5/);
+    assert.doesNotMatch(await plan.innerText(),/NaN|Infinity|undefined|null/);
+    await page.evaluate(()=>{
+      const {sem,snapshot}=fixturePlan;
+      publishPlan('active',{sem:{...sem,status:'pending',offer_revision:'d'.repeat(32)},
+        current:{...snapshot,at:fixturePlan.iso(fixturePlan.at-60),revision:'f'.repeat(32),export_kwh:10.01},previous:snapshot},
+        {revision:'f'.repeat(32)});
+    });
+    await plan.locator('.plan-execution[data-state=pending]').waitFor();
+    assert.match(await execution.innerText(),/#cccccccc/);
+    assert.match(await execution.innerText(),/#dddddddd/);
+    assert.match(await plan.innerText(),/10[.,]01/);
+    assert.equal(await previous.evaluate(el=>el.open),true);
+    await page.evaluate(()=>publishPlan('off',{sem:{status:'manual'}}));
+    await plan.locator('.plan-execution[data-state=manual]').waitFor();
+    assert.match(await plan.innerText(),/OFF/);
+    assert.match(await plan.innerText(),/10[.,]01/);
+    assert.doesNotMatch(await execution.innerText(),/#cccccccc|#dddddddd/);
+    await navigate(7);
+    await panel.locator('#modelControl').waitFor();
+    await plan.waitFor();
+    assert.equal(await panel.locator('iframe').getAttribute('sandbox'),'allow-scripts');
+    const report=panel.frameLocator('iframe');
+    await report.locator('#monthlyScenarios').waitFor();
+    await report.locator('#dailyPlan').waitFor({state:'detached'});
+    assert.equal(await report.locator('#currentPlan').count(),0);
+    await tap(previous.locator('summary'));
+    await tap(plan.locator('.plan-schedule summary'));
+    await panel.locator('main').evaluate(el=>el.scrollTop=0);
+    await shot('manual');
+    await page.evaluate(()=>{
+      const {at,iso}=fixturePlan;
+      publishPlan('night',{sem:{kind:'night',status:'accepted',night:true,night_window:'test',at:iso(at-300),until:iso(at+50),
+        revision:'f'.repeat(32)}},{revision:'f'.repeat(32),night_verified:true,night_window:'test',
+        night_until:at+50,night:true,outputs_until:at+50,outputs:{grid:false,night:true,morning:false}});
+    });
+    await plan.locator('.plan-execution[data-state=accepted]').waitFor();
+    assert.match(await execution.innerText(),/15:00/);
+    assert.doesNotMatch(await execution.innerText(),/7[.,]5|#cccccccc/);
+    await page.clock.setFixedTime(new Date('2026-10-24T12:01:00Z'));
+    await panel.evaluate(host=>{host.hass={...host.hass}});
+    assert.notEqual(await execution.getAttribute('data-state'),'accepted');
+    await page.evaluate(()=>{
+      const {at,iso}=fixturePlan;
+      publishPlan('morning',{sem:{kind:'morning',status:'accepted',revision:'e'.repeat(32),
+        at:iso(at-300),start:iso(at),until:iso(at+240),power_w:4000,stop_pct:33,energy_dc:.32}},
+        {morning:true,confirmed:true,policy:'morning',outputs:{grid:false,night:false,morning:true}});
+    });
+    await plan.locator('.plan-execution[data-state=accepted]').waitFor();
+    assert.match(await execution.innerText(),/0[.,]32.*DC.*33\s*%/);
+    await page.evaluate(()=>publishPlan('morning',{},{morning:true,confirmed:true,policy:'morning',
+      outputs:{grid:false,night:false,morning:null}}));
+    assert.notEqual(await execution.getAttribute('data-state'),'accepted');
+    await page.evaluate(()=>publishPlan('telemetry',{sem:{status:'paused',reason:'telemetry'}},
+      {policy:'telemetry',telemetry_issue:'bms_charge',telemetry_problem:'stale',telemetry_age:1210,telemetry_limit:1200}));
+    await plan.locator('.plan-execution[data-state=paused]').waitFor();
+    assert.match(await execution.innerText(),/BMS.*1210.*1200/);
+    await fits();
+    await shot('paused');
+    await page.evaluate(()=>publishPlan('active',{sem:fixturePlan.sem},{},{connected:false}));
+    assert.notEqual(await execution.getAttribute('data-state'),'accepted');
+    await page.evaluate(()=>publishPlan('off',{fresh:false,valid_until:null,sem:{status:'manual'}}));
+    await plan.locator('.plan-stale').waitFor();
+    assert.match(await plan.innerText(),/10[.,]01/);
+    await page.evaluate(()=>publishPlan('off',{current:null,previous:null,sem:{status:'manual'}}));
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await plan.locator('.plan-previous').waitFor({state:'detached'});
+    assert.doesNotMatch(await plan.innerText(),/10[.,]01|NaN|Infinity|undefined|null/);
+    await panel.evaluate(host=>{host.hass={...host.hass,user:{id:'guest',is_admin:false}}});
+    assert.equal(await plan.textContent(),'');
+    assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+  },{desktop});
+}
+
 (async()=>{
   for(const engine of [chromium,webkit]){
     const browser=await engine.launch({headless:true});
     try{
       for(const lang of ['ru','en','he']){
         await check(browser,lang,engine===chromium);
+        await currentPlan(browser,lang,engine===chromium);
         console.log('PASS',engine.name(),engine===chromium?'desktop':'iPhone 14',lang);
       }
     }finally{await browser.close()}
