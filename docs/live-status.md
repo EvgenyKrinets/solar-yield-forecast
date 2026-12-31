@@ -2,13 +2,21 @@
 
 ## Русский
 
+### Текущий план
+
+В Solar откройте **Сегодня → Текущий план**. Карточка показывает стратегию, причину выбора, доступные интервалы зарядки, разрядки и экспорта, цель SOC и резерв. Сверьте местное время расчёта и номер версии с подтверждением SEM. Последняя рекомендация видна и при ручном управлении. Предыдущая отличающаяся версия хранится в памяти до перезагрузки интеграции.
+
+В SEM у переключателей экспорта, ночного тарифа и утренней разрядки появляется отметка **Управляет Solar Forecast**. ON и OFF показывают подтверждённое решение. Прочерк означает, что подтверждения сейчас нет. Для возврата к сохранённым ручным настройкам выключите управление по модели в **Solar → Оптимизация**. Защита импорта остаётся независимой.
+
+После запуска SEM ждёт повторного физического отчёта. Сохранённое ручное включение ночного тарифа само по себе не запускает сцену, пока управление передано Solar. Принятый план и показания инвертора проверяйте отдельно.
+
 ### Как проверить причину паузы
 
 Откройте **Сегодня** в Solar или **Управление по модели** в SEM. «Дневной экспорт ждёт солнца» относится к дневной цели. Ночное решение может сохранять заряд, разрешать обычное потребление или ожидать начала скидки. Расписание поставщика определяет часы скидки. При потере связи или по окончании срока панель снимает подтверждение.
 
 - **После запуска.** SEM ждёт второй отчёт физического датчика как минимум через секунду после первого. После недоступности датчика подтверждение требуется заново. Восстановленного состояния недостаточно.
 - **Значение не менялось.** Для известных пар SEM сверяет в реестре HA источник и уникальный идентификатор обеих сущностей, проверяет единицы и совпадение показаний. Для резерва это `number.battery_reserved_soc_for_backup` и `sensor.battery_reserved_soc_for_backup`. Свежесть определяет `last_reported` физического датчика. При расхождении значений, ошибке единиц или недоступности источника модель ждёт достоверных данных.
-- **Ждём опрос BMS.** Сверьте время отчёта обоих датчиков тока ниже. Порог в 90 секунд действует и ночью. Возраст на экране относится к последней диагностической выборке. Очередной отчёт разрешает повторную проверку остальных условий.
+- **Ждём опрос BMS.** Сверьте время отчёта обоих датчиков тока ниже. Порог 1 200 секунд действует и ночью. Возраст на экране относится к последней диагностической выборке. Очередной отчёт разрешает повторную проверку остальных условий.
 
 - `sensor.bms_max_charging_current`
 - `sensor.bms_max_discharging_current`
@@ -17,7 +25,7 @@
 
 **ON** разрешает действия по проверенному плану. **OFF** возвращает ручные режимы. Нулевой разрешённый экспорт или отсутствие подтверждения точного восстановления лимита зарядки блокируют управление экспортом и утреннюю продажу по модели. Отдельное ночное решение не меняет лимит зарядки.
 
-Если хотя бы одно из показаний предельного тока зарядки или разряда BMS старше 90 секунд, SEM приостанавливает управление по модели, в том числе ночью. При редком опросе пауза может повторяться между отчётами.
+Только для двух проверенных датчиков Modbus предельного тока зарядки и разрядки BMS допустимый возраст отчёта составляет 1 200 секунд включительно. При опросе каждые 600 секунд SEM ждёт следующий отчёт без изменения расписания. Недоступность, неверные единицы или расхождение показаний блокируют решение сразу. Для напряжения батареи и обратного чтения предела разрядки сохраняется порог 90 секунд.
 
 **Режимы и защита** При ON модель выбирает включение контроля экспорта и его временную цель. Штатная цель остаётся сохранённой. Для работы укажите проверенный предел в настройках оптимизатора и сверьте датчики, режимы сцен и расписание в SEM. Результат месячного сравнения сам по себе команд не даёт.
 
@@ -33,7 +41,7 @@
 
 В **Оптимизации** раскройте месячные сценарии и нажмите **Сравнить** в адаптивном расчёте. Лимит в этой форме действует только для сравнения. Все варианты начинают с одинакового SOC. Стоимость изменения запаса равна изменению энергии DC, умноженному на КПД разряда и более низкую цену покупки за вычетом износа с нижней границей ноль. Это приводит к общей оценке остатка до резерва и оставляет видимым фактический расчётный SOC. Итог включает стоимость энергии дома, покупку, продажу с Urban, плату за недобор, износ и расходы. Компонент Urban уже входит в продажу. Для сравнения по месяцам план пересматривается каждый день до конца выбранного месяца. Цена на ночь и утренняя продажа в отдельных строках являются вариантами расчёта.
 
-Обновите обе интеграции через HACS до Solar Yield Forecast 1.25.1 и Sungrow Energy Manager 4.8.1. Перезапустите Home Assistant один раз и обновите страницу. Настройки опроса, пределы мощности, резерв, тарифы и ручные режимы сохраняются. Защита импорта работает независимо.
+Обновите обе интеграции через HACS до Solar Yield Forecast 1.26.0 и Sungrow Energy Manager 4.9.0. Перезапустите Home Assistant один раз и обновите страницу. Настройки опроса, пределы мощности, резерв, тарифы и ручные режимы сохраняются. Защита импорта работает независимо.
 
 **Сегодня** в Solar показывает состояние станции для администратора. В SEM блок **Управление по модели** расположен под текущими показаниями. Цель экспорта, допуск, задержка и шаг находятся вместе ниже.
 
@@ -45,13 +53,21 @@
 
 ## English
 
+### Current plan
+
+In Solar, open **Today → Current plan**. Review the strategy, its rationale, available charging, discharge and export intervals, SOC target and reserve. Compare the local calculation time and revision with the SEM confirmation. Recommendations remain visible in manual mode. The previous distinct revision stays in memory until the integration reloads.
+
+In SEM the export, night tariff and morning discharge switches show **Controlled by Solar Forecast**. ON and OFF indicate a verified decision. A dash means confirmation is unavailable. Turn off Model Control under **Solar → Optimization** to return to saved manual settings. Import Control stays independent.
+
+After startup SEM requires another physical report. A saved manual night switch alone cannot replay a scene while Solar owns control. Check plan acceptance and inverter readings separately.
+
 ### How to check a pause
 
 Open **Today** in Solar or **Model Control** in SEM. “Daytime export awaits sunlight” describes the daytime target. A night decision can preserve charge, allow normal use or wait for the discount window. The supplier schedule determines discount hours. A lost connection or an expired decision clears confirmation.
 
 - **Startup.** SEM waits for a second physical sensor report at least one second after the first. It repeats this check after the sensor becomes unavailable. A restored state alone is insufficient.
 - **Unchanged value.** For known pairs SEM verifies both registry platforms and unique IDs, checks units and compares readings. For backup reserve the pair is `number.battery_reserved_soc_for_backup` and `sensor.battery_reserved_soc_for_backup`. The physical sensor’s `last_reported` determines freshness. A mismatch, invalid unit or missing source prevents confirmation.
-- **Waiting for a BMS reading.** Check the report times for both current limits below. The 90-second threshold also applies overnight. The displayed age is the last diagnostic sample. A new report allows SEM to recheck all conditions.
+- **Waiting for a BMS reading.** Check the report times for both current limits below. The 1,200-second threshold also applies overnight. The displayed age is the last diagnostic sample. A new report allows SEM to recheck all conditions.
 
 - `sensor.bms_max_charging_current`
 - `sensor.bms_max_discharging_current`
@@ -60,7 +76,7 @@ In darkness with no daytime offer, SEM can accept a separate night decision when
 
 **ON** permits verified automatic decisions. **OFF** restores manual preferences. Zero permitted export or an unverified exact charge-limit restore blocks model export control and morning sales. A separate night decision leaves the charge limit unchanged.
 
-If either BMS charge or discharge current limit is more than 90 seconds old, SEM pauses model control, including at night. With infrequent polling the pause can recur between reports.
+Only the two verified Modbus BMS charge and discharge current limits can be up to 1,200 seconds old. SEM accommodates 600-second polling without changing the schedule. Unavailability, invalid units or conflicting readings block a decision immediately. Battery voltage and discharge power limit readback retain their 90-second checks.
 
 **Operation and safeguards** With ON, Solar selects whether export control runs and its temporary target. The saved target remains intact. Check the permitted limit in optimizer settings, meter bindings, scene actions and supplier schedule in SEM. The monthly comparison never issues commands.
 
@@ -76,7 +92,7 @@ Sungrow backup reserve and usable capacity determine the floor. Solar demand fol
 
 In **Optimization** open monthly scenarios and choose **Compare** under adaptive comparison. The limit here applies only to this simulation. Strategies share an opening SOC. Multiply the change in DC energy by discharge efficiency and the lower purchase tariff net of wear, floored at zero. This yields a common valuation down to reserve while showing the modeled closing SOC. Net includes avoided home purchases, imports, sales including Urban, shortfall fees, wear and expenses. Count Urban only once. Monthly replay replans daily up to the end of the selected month. Economic night selection and morning sales are scenarios only.
 
-Update both integrations in HACS to Solar Yield Forecast 1.25.1 and Sungrow Energy Manager 4.8.1. Restart Home Assistant once and reload the page. Polling intervals, power limits, reserve, tariffs and manual settings stay unchanged. Import Control remains independent.
+Update both integrations in HACS to Solar Yield Forecast 1.26.0 and Sungrow Energy Manager 4.9.0. Restart Home Assistant once and reload the page. Polling intervals, power limits, reserve, tariffs and manual settings stay unchanged. Import Control remains independent.
 
 Solar's **Today** view is available to administrators. SEM places **Model Control** below the meter readings and keeps the export target, dead band, delay and step together.
 
@@ -88,13 +104,21 @@ Solar's **Today** view is available to administrators. SEM places **Model Contro
 
 ## עברית
 
+### התוכנית הנוכחית
+
+ב־Solar פתחו את **היום ← התוכנית הנוכחית**. הכרטיס מציג את האסטרטגיה והסיבה לבחירתה, זמני טעינה, פריקה ויצוא זמינים, יעד הטעינה והעתודה. השוו את שעת החישוב המקומית ואת הגרסה לאישור של SEM. ההמלצה נשארת גלויה גם במצב ידני. הגרסה הקודמת נשמרת בזיכרון עד לטעינה מחדש של האינטגרציה.
+
+ב־SEM מתגי היצוא, תעריף הלילה ופריקת הבוקר מסומנים כשהם בשליטת Solar Forecast. ‏ON ו־OFF מציינים החלטה שאומתה. מקף מציין שאין אישור כעת. כדי לחזור להגדרות הידניות השמורות, כבו את בקרת המודל דרך **Solar ← אופטימיזציה**. בקרת היבוא נשארת עצמאית.
+
+לאחר הפעלה SEM ממתין לדיווח פיזי נוסף. כשהשליטה בידי Solar, מצב ידני שמור של תעריף הלילה לבדו אינו מפעיל שוב את הסצנה. בדקו בנפרד את אישור התוכנית ואת קריאות הממיר.
+
 ### בדיקת סיבת ההשהיה
 
 פתחו את **היום** ב־Solar או את **בקרה לפי מודל** ב־SEM. ההודעה ״יצוא בשעות היום ממתין לשמש״ מתייחסת ליעד היום. החלטת הלילה יכולה לשמור על הטעינה, לאפשר שימוש רגיל או להמתין לתחילת ההנחה. שעות ההנחה נקבעות לפי לוח הספק. כשהחיבור מתנתק או תוקף ההחלטה פג, האישור מוסר.
 
 - **לאחר הפעלה.** SEM ממתין לדיווח שני מהחיישן הפיזי לפחות שנייה אחרי הראשון. אם החיישן לא היה זמין, הבדיקה חוזרת. מצב ששוחזר לבדו אינו מספיק.
 - **ערך קבוע.** בזוגות מוכרים SEM בודק ברישום של HA את הפלטפורמה והמזהה הייחודי של שתי הישויות, את היחידות ואת ההתאמה בין הקריאות. עבור העתודה הזוג הוא `number.battery_reserved_soc_for_backup` ו־`sensor.battery_reserved_soc_for_backup`. השדה `last_reported` של החיישן הפיזי קובע את עדכניות הדיווח. פער בערכים, יחידות שגויות או מקור לא זמין מונעים אישור.
-- **ממתינים לקריאת BMS.** בדקו את זמני הדיווח של שתי מגבלות הזרם שלהלן. הסף של 90 שניות חל גם בלילה. הזמן המוצג מתייחס לדגימת האבחון האחרונה. דיווח חדש מאפשר ל־SEM לבחון שוב את כל התנאים.
+- **ממתינים לקריאת BMS.** בדקו את זמני הדיווח של שתי מגבלות הזרם שלהלן. הסף של 1,200 שניות חל גם בלילה. הזמן המוצג מתייחס לדגימת האבחון האחרונה. דיווח חדש מאפשר ל־SEM לבחון שוב את כל התנאים.
 
 - `sensor.bms_max_charging_current`
 - `sensor.bms_max_discharging_current`
@@ -103,7 +127,7 @@ Solar's **Today** view is available to administrators. SEM places **Model Contro
 
 מצב **ON** מאפשר פעולות לפי תוכנית מאומתת. **OFF** מחזיר את המצבים הידניים. מגבלת יצוא מאושרת של אפס או היעדר אימות לשחזור מדויק של מגבלת הטעינה חוסמים בקרת יצוא ומכירות בוקר לפי המודל. החלטת לילה נפרדת משאירה את מגבלת הטעינה ללא שינוי.
 
-אם חלפו יותר מ־90 שניות מהדיווח על אחת ממגבלות זרם הטעינה או הפריקה של ה־BMS, בקרת המודל ב־SEM מושהית גם בלילה. בדגימה בתדירות נמוכה ההשהיה עשויה לחזור בין דיווחים.
+רק לשני חיישני Modbus המאומתים של מגבלות זרם הטעינה והפריקה של ה־BMS מותר גיל דיווח של עד 1,200 שניות כולל. SEM תומך בדגימה כל 600 שניות בלי לשנות את התזמון. חוסר זמינות, יחידות שגויות או אי־התאמה חוסמים החלטה מיד. למתח הסוללה ולקריאה החוזרת של מגבלת הספק הפריקה נשמר הסף של 90 שניות.
 
 **פעולה והגנות** במצב ON המודל בוחר אם להפעיל בקרת יצוא ומה היעד הזמני. היעד הידני נשמר. יש לבדוק את המגבלה המאושרת בהגדרות המיטוב, שיוך המונים, פעולות הסצנות ולוח ההנחה של הספק ב־SEM. השוואה חודשית אינה מפעילה פקודות.
 
@@ -119,7 +143,7 @@ Solar's **Today** view is available to administrators. SEM places **Model Contro
 
 במסך **מיטוב** פתחו את התרחישים החודשיים ובחרו **השוואה** בחישוב הדינמי. המגבלה כאן משמשת להשוואה בלבד. לכל החלופות טעינה התחלתית זהה. שווי השינוי במלאי הוא השינוי באנרגיה בצד הזרם הישר כפול נצילות הפריקה ותעריף הקנייה הנמוך בניכוי בלאי, עם מחיר מזערי אפס. ההשוואה מבוססת על ערך אחיד עד לרזרבה ומציגה את הטעינה הצפויה בסוף התקופה. הסכום כולל חיסכון בצריכת הבית, רכישה, מכירה עם תוספת אורבנית פעם אחת, תשלום על חוסר, בלאי והוצאות. התכנון החודשי מתעדכן בכל יום עד סוף החודש. בחירת מצב לילה לפי מחיר ומכירה בבוקר הן הדמיות בלבד.
 
-עדכנו דרך HACS את Solar Yield Forecast לגרסה 1.25.1 ואת Sungrow Energy Manager לגרסה 4.8.1. הפעילו מחדש את Home Assistant פעם אחת ורעננו את הדף. מרווחי הדגימה, מגבלות ההספק, העתודה, התעריפים וההגדרות הידניות נשמרים. בקרת היבוא נשארת עצמאית.
+עדכנו דרך HACS את Solar Yield Forecast לגרסה 1.26.0 ואת Sungrow Energy Manager לגרסה 4.9.0. הפעילו מחדש את Home Assistant פעם אחת ורעננו את הדף. מרווחי הדגימה, מגבלות ההספק, העתודה, התעריפים וההגדרות הידניות נשמרים. בקרת היבוא נשארת עצמאית.
 
 לשונית **היום** ב־Solar זמינה למנהלים. ב־SEM מופיעה **בקרה לפי מודל** מתחת למדידות. יעד היצוא, תחום הסטייה, ההשהיה והצעד מוצגים יחד.
 

@@ -1143,7 +1143,7 @@ window.onresize = draw;
 window.onscroll = () => $('.tip').hidden = true;
 
 // A UI-only channel connects the sandbox to the host navigation. It never carries billing data.
-let viewPort;
+let viewPort,currentCard=false;
 window.addEventListener('message',event=>{
   if(event.source!==parent||event.data!=='syf-view'||!event.ports[0]||viewPort)return;
   viewPort=event.ports[0];
@@ -1161,7 +1161,8 @@ window.addEventListener('message',event=>{
       return;
     }
     if(!Number.isInteger(view.page)||!names[view.page]||![0,1,2].includes(view.lang))return;
-    const changed=view.lang!==L;
+    const changed=view.lang!==L||currentCard!==(view.currentCard===true);
+    currentCard=view.currentCard===true;
     L=view.lang;
     dark=!!view.dark;
     document.body.classList.toggle('dark',dark);
@@ -1682,6 +1683,7 @@ function pickPlanDay(i){
 function dailyPlan(m){
   if(iso(m,0).slice(0,7)!==data.today.slice(0,7)||data.reserve_source==='unavailable')return '';
   const plan=data.daily_plan,rows=planRows(plan);
+  if(currentCard&&!rows.length)return '';
   const clock=dayClock(String(plan?.at||'').slice(11,16));
   const head='<section class="wide" id="dailyPlan"><div class="plan-kicker"><span>'+icon(5)+
     t('План батареи|Battery plan|תוכנית הסוללה')+'</span><span>'+
@@ -1693,7 +1695,7 @@ function dailyPlan(m){
     rows.map((x,i)=>'<button data-plan-day="'+i+'" aria-pressed="'+(!i)+'" onclick="pickPlanDay('+i+')"><strong>'+
       (i===0?t('Остаток дня|Rest of today|המשך היום'):i===1?t('Завтра|Tomorrow|מחר'):dayStamp(x.date))+'</strong><span>'+
       icon(1,14)+'<bdi>'+dayEnergy(x.pv)+'</bdi></span></button>').join('')+'</div>';
-  const warn=plan.control?'<p>'+t('SEM меняет только дневную цель экспорта. Следующие дни пока расчётные.|SEM adjusts only the daytime export target. Future days are estimates.|SEM משנה רק את יעד היצוא ביום. הימים הבאים הם תחזית.')+'</p>':sensor?'':'<p class="day-caution">'+t('Нет показаний заряда. Расчёт начинается с резерва.|Charge reading unavailable. The plan starts at the reserve.|אין קריאת טעינה. החישוב מתחיל מהרזרבה.')+'</p>';
+  const warn=plan.control?'<p>'+t('Здесь показан дневной план экспорта. Следующие дни пока расчётные.|This is the daytime export plan. Future days are estimates.|כאן מוצגת תוכנית היצוא ביום. הימים הבאים הם תחזית.')+'</p>':sensor?'':'<p class="day-caution">'+t('Нет показаний заряда. Расчёт начинается с резерва.|Charge reading unavailable. The plan starts at the reserve.|אין קריאת טעינה. החישוב מתחיל מהרזרבה.')+'</p>';
   const profile=plan.load_source==='meters'?
     t('По часам со счётчиков|Hourly meter profile|פרופיל מונים שעתי')+(Number.isFinite(data.load_profile?.days)?' · '+N(data.load_profile.days)+' '+t('дн.|days|ימים'):''):
     t('По настройкам нагрузки|Configured load|לפי הצריכה שהוגדרה');
@@ -2235,7 +2237,7 @@ function render() {
   else if (P === 7) {
     const history=compareMonth(M)?.measured?'<details class="compare-box"><summary>'+t('Отдельное сравнение по почасовым счётчикам|Separate hourly meter comparison|השוואה נפרדת לפי מונים שעתיים')+'</summary>'+body+'</details>':'';
     const daily=dailyPlan(M);
-    const fold=!!daily;
+    const fold=currentCard||!!daily;
     const monthly=iso(M,days(M)-1)<launch?note('До запуска станции|Before commissioning|לפני הפעלת המערכת'):recommendation(M,mn[M])+(modelChoice(M).sell?morningComparison(o,mn[M]):'')+history+
       '<details class="compare-box"><summary>'+t('Выгодна ли перепродажа ночной энергии?|Is overnight resale profitable?|האם מכירת אנרגיה שנקנתה בלילה משתלמת?')+'</summary>'+
       panel('Арбитраж за 1 кВт·ч|Arbitrage per kWh|ארביטראז׳ לקוט״ש', pair(

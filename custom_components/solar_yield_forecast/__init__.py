@@ -19,7 +19,7 @@ from .tariff_watch import TariffWatch
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-25-1"
+PANEL_TAG = "solar-yield-forecast-panel-v1-26-0"
 
 
 
@@ -120,11 +120,14 @@ class BalanceView(HomeAssistantView):
                                                reserve_pct=advice.get("reserve_pct"))
             if getattr(manager,"master_contract",None)==1:
                 context["permitted_kw"]=options.get("permitted_kw",0)
+            proposal = None
             if getattr(manager,"paired_master",False) and callable(getattr(planner,"sem_policy",None)):
                 proposal=planner.sem_policy(manager)
                 if proposal and proposal["window"] and not proposal.get("checking"):
                     context["cost"] = dict(proposal["economics"],window=proposal["window"],
                                            expires=proposal["expires"],revision=proposal["revision"])
+            if callable(getattr(planner, "plan_card", None)):
+                context["current_plan"] = planner.plan_card(manager, options, proposal)
             return self.json({
                 **context,
                 "version": 1,
