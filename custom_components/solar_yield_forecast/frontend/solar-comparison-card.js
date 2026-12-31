@@ -941,7 +941,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-24-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-25-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -999,7 +999,7 @@ function modelDisplay(entity, states, connected, now=Date.now()/1000) {
   if(!['restoring','error'].includes(status)){
     if(!on)status=reason==='manual'?'manual':'off';
     else if(!compatible){status='unknown';reason='version'}
-    else if(!grid){status='paused';reason='grid_off'}
+    else if(!grid){status='paused';reason=d?.dispatch?.owner==='solar'?(a.reason||'night'):'grid_off'}
     else if(status==='active'&&!active){
       status='paused';
       reason=!lease?'invalid_plan':peer?.version!==1?'version':!fresh?'weather':'unconfirmed';
@@ -1013,6 +1013,7 @@ function modelDisplay(entity, states, connected, now=Date.now()/1000) {
   const weather=compatible&&peer?.version===1?peer.weather:null;
   const updated=Number.isFinite(peer?.updated)?peer.updated:null;
   return {on,status,reason,active,legacy,revision,blocked,base:baseline,weather,updated,limit,
+    dispatch:d?.dispatch?.schema===1?d.dispatch:null,
     readback:active&&typeof d?.charge_readback==='boolean'?d.charge_readback:null,
     target:active?a.target_w:null, effective:active?a.target_w:usingBase?baseline:null,
     gain:active?a.gain:null, expiry:active?expiry:null,
@@ -1411,7 +1412,7 @@ dialog:dir(rtl){--slide:100%}
     const settings=$('.settings');
     settings.hidden=!this._hass.user?.is_admin;
     this._label(settings,$('.settings span').textContent=this._t('Настройки|Settings|הגדרות'));
-    $('.rail-bottom small').textContent='Solar Yield · v1.24.0';
+    $('.rail-bottom small').textContent='Solar Yield · v1.25.0';
     $('#uiLanguage option').textContent=this._t('Авто|Auto|אוטומטי');
     $('#uiLanguage').value=this._card._languageChoice();
     $('.lang span').textContent=shell.lang.toUpperCase();
@@ -1446,8 +1447,10 @@ dialog:dir(rtl){--slide:100%}
   }
   _expiry(view,timer,callback){
     clearTimeout(this[timer]);
-    if(view?.deadline&&this.isConnected)
-      this[timer]=setTimeout(callback,Math.max(1,view.deadline*1000-Date.now()+1));
+    const end=view?.dispatch?.expires;
+    const due=end>Date.now()/1000?Math.min(end,view?.deadline??Infinity):view?.deadline;
+    if(due&&this.isConnected)
+      this[timer]=setTimeout(callback,Math.max(1,due*1000-Date.now()+1));
   }
   _paintToday(){
     if(this._page!==-2||!this._canReport())return;
@@ -1497,12 +1500,18 @@ dialog:dir(rtl){--slide:100%}
       ['Лимит инвертора · показание|Inverter limit readback|קריאת מגבלת הממיר',power(inverter)],
       ['Физический предел подключения|Physical connection limit|מגבלת חיבור פיזית','—']
     ];
+    if(v?.dispatch?.paired&&Object.hasOwn(ctx,'permitted_kw'))
+      limits.push(['Разрешённый экспорт в Solar|Permitted export in Solar|יצוא מאושר ב־Solar',
+        ctx.permitted_kw>0?kw(ctx.permitted_kw):tr('Не задан · команды модели заблокированы|Unset · model commands blocked|לא הוגדר · פקודות המודל חסומות')]);
     const raw=ctx.adaptive;
     const recent=(time,max)=>{const age=Date.now()-Date.parse(time);return age>=0&&age<max};
     const advice=raw&&this._hass.connected!==false&&read(ctx.reserve,'%')===raw.reserve_pct&&
       read(ctx.soc,'%')!=null&&recent(raw.at,1200000)&&recent(raw.checked,3600000)&&
       (!v?.weather||v.weather==='fresh')?raw:null;
-    const key=JSON.stringify([lang,v?.on,v?.status,status,forecast,metrics,rows,limits,advice]);
+    const valid=this._hass.connected!==false&&v?.dispatch?.expires>Date.now()/1000;
+    const cost=valid&&v?.dispatch?.revision===ctx.cost?.revision&&v?.dispatch?.window===ctx.cost?.window&&
+      ctx.cost?.expires>Date.now()/1000?ctx.cost:null;
+    const key=JSON.stringify([lang,v?.on,v?.status,status,forecast,metrics,rows,limits,advice,v?.dispatch,valid,cost]);
     if(key===this._todayKey)return;
     this._todayKey=key;
     const add=(parent,tag,cls,value)=>{
@@ -1520,7 +1529,23 @@ dialog:dir(rtl){--slide:100%}
     if(forecast)add(banner,'p','',forecast);
     if(v?.on&&!confirmed&&v.base!=null)
       add(banner,'p','',tr('Базовая цель SEM|SEM base target|יעד בסיס ב־SEM')+' · '+power(v.base));
-    if(v?.on)add(banner,'p','',tr('Новые утренние продажи заблокированы, в том числе на паузе.|New morning sales are blocked, even while paused.|מכירות בוקר חדשות חסומות גם בהשהיה.'));
+    if(v?.on&&v.dispatch?.paired){
+      const p=v.dispatch,live=p.policy==='verified'&&valid;
+      const label=(name,x)=>tr(name)+' '+(x?'ON':'OFF');
+      add(banner,'p','',tr('Владелец · Solar Forecast|Owner · Solar Forecast|שליטה · Solar Forecast')+' · '+
+        tr('Импорт остаётся ручным|Import stays manual|יבוא ידני'));
+      add(banner,'p','',p.confirmed&&valid?
+        tr('Утренний разряд подтверждён|Morning discharge confirmed|פריקת בוקר מאושרת'):
+        live?[label('Экспорт|Export|יצוא',p.grid),label('Сохранение ночью|Night hold|שמירה בלילה',p.night),
+          label('Утренний разряд|Morning discharge|פריקה בבוקר',false)].join(' · '):
+          tr('Нет подтверждённого решения на этот интервал|No confirmed decision for this interval|אין החלטה מאושרת לפרק זמן זה'));
+      if(live&&cost&&[cost.purchase,cost.missed,cost.wear,cost.battery].every(Number.isFinite)){
+        add(banner,'p','',tr('Цена за кВт·ч, ₪|Cost per kWh, ₪|מחיר לקוט״ש, ₪')+' · '+
+          tr('Сеть|Grid|רשת')+' '+num(cost.purchase,5)+' · '+tr('Батарея|Battery|סוללה')+' '+num(cost.battery,5)+
+          ' = '+tr('упущенная продажа|foregone export|ויתור על יצוא')+' '+num(cost.missed,5)+' + '+
+          tr('износ|wear|בלאי')+' '+num(cost.wear,5));
+      }
+    }else if(v?.on)add(banner,'p','',tr('Новые утренние продажи заблокированы, в том числе на паузе.|New morning sales are blocked, even while paused.|מכירות בוקר חדשות חסומות גם בהשהיה.'));
     const strip=add(box,'div','live-strip');
     for(const [title,value] of metrics){
       const cell=add(strip,'section','');
@@ -1584,6 +1609,9 @@ dialog:dir(rtl){--slide:100%}
       version:'Несовместимые данные SEM и Solar|Incompatible SEM and Solar status|נתוני SEM ו־Solar לא תואמים',
       unconfirmed:'Нет подтверждения плана|Plan unconfirmed|אין אישור לתוכנית',
       no_plan:'Нет плана на сегодня|No valid plan for today|אין תוכנית תקפה להיום',
+      scene_wait:'Проверяем режим инвертора|Checking inverter mode|בדיקת מצב הממיר',
+      scene_conflict:'Режим изменён извне|External mode change|שינוי מצב חיצוני',
+      morning:'Утреннее окно · контроль разряда|Morning discharge window|חלון פריקת בוקר',
       grid_off:'Включите Grid Target в SEM|Enable Grid Target in SEM|הפעילו Grid Target ב־SEM',
       no_source:'Нет связи с моделью|Model unavailable|המודל לא זמין',
       binding:'Проверьте привязку датчиков|Check sensor mapping|בדקו את שיוך החיישנים',
@@ -1626,7 +1654,7 @@ dialog:dir(rtl){--slide:100%}
   }
   _modelToken(){
     const state=this._modelState();
-    return JSON.stringify([this._modelId,state?.on,state?.status,state?.reason,state?.target,state?.expiry,state?.base,state?.gain,state?.weather,state?.updated,state?.revision,state?.blocked]);
+    return JSON.stringify([this._modelId,state?.on,state?.status,state?.reason,state?.target,state?.expiry,state?.base,state?.gain,state?.weather,state?.updated,state?.revision,state?.blocked,state?.dispatch]);
   }
   _paintModel(){
     const $=this.$,box=$('#modelControl'),sw=$('#modelSwitch');
@@ -1644,7 +1672,7 @@ dialog:dir(rtl){--slide:100%}
       this._statusText(state)+(detail?' · '+detail:'')+paused;
     if($('#modelStatus').textContent!==message)$('#modelStatus').textContent=message;
     $('#modelTitle').textContent=label;
-    sw.disabled=!state||!!this._modelBusy||!this._hass.callService;
+    sw.disabled=!state||!!this._modelBusy||!(state?.dispatch?.paired?this._hass.callApi:this._hass.callService);
     sw.textContent=state?(on?'ON':'OFF'):'—';
     sw.setAttribute('aria-checked',String(on));
     // Refresh the plan only. Never reset the selected month or billing form.
@@ -1666,12 +1694,19 @@ dialog:dir(rtl){--slide:100%}
   async _switchModel(){
     const state=this._modelState(),id=this._modelId;
     if(!state||!id||this._page!==7||!this._canReport()||this._modelBusy)return;
-    if(!state.on&&!window.confirm(this._t('Разрешить SEM менять дневную цель экспорта по прогнозу? Новые утренние продажи будут заблокированы до выключения, даже на паузе. Заряд от сети модель не запускает.|Allow SEM to adjust the daytime export target using the forecast? New morning sales stay blocked until OFF, including during pauses. The model cannot start grid charging.|לאפשר ל־SEM לשנות את יעד היצוא ביום לפי התחזית? מכירות בוקר חדשות ייחסמו עד לכיבוי גם בהשהיה. המודל אינו מפעיל טעינה מהרשת.')))return;
+    if(!state.on&&!window.confirm(this._t(state.dispatch?.paired?
+      'Передать Solar управление экспортом, ночным режимом и утренним разрядом по проверенному плану? Импорт останется ручным. OFF возвращает ручные режимы.|Let Solar manage export, night mode and morning discharge with a verified plan? Import stays manual. OFF restores manual modes.|להעביר ל־Solar את היצוא, מצב הלילה ופריקת הבוקר לפי תוכנית מאומתת? היבוא יישאר ידני. כיבוי מחזיר את המצבים הידניים.':
+      'Разрешить дневную цель SEM до выключения? Утренние продажи заблокированы.|Allow daytime SEM targets until OFF? Morning sales stay blocked.|לאפשר יעד יום ב־SEM עד לכיבוי? מכירות בוקר חסומות.')))return;
     this._modelBusy=true;
     this._modelError=false;
     this._paintModel();
     try{
-      await this._hass.callService('switch',state.on?'turn_off':'turn_on',{entity_id:id});
+      if(state.dispatch?.paired===true){
+        await this._hass.callApi('POST','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/control',
+          {enabled:!state.on,entity:id});
+      }else{
+        await this._hass.callService('switch',state.on?'turn_off':'turn_on',{entity_id:id});
+      }
       for(let n=0;n<30&&this._modelId===id&&this._modelState()?.on===state.on;n++)
         await new Promise(resolve=>setTimeout(resolve,100));
       this._modelError=this._modelId===id&&this._modelState()?.on!==(!state.on);
@@ -1705,7 +1740,7 @@ dialog:dir(rtl){--slide:100%}
     const active=()=>this._canReport()&&this._balance===pane&&this._hass.user.id===user&&this._config().entry_id===entry;
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.24.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.25.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');

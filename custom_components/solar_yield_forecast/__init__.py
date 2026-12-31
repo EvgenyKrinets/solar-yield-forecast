@@ -19,7 +19,7 @@ from .tariff_watch import TariffWatch
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-24-0"
+PANEL_TAG = "solar-yield-forecast-panel-v1-25-0"
 
 
 
@@ -31,12 +31,30 @@ class BalanceView(HomeAssistantView):
     requires_auth = True
 
     async def post(self, request, entry_id, year):
-        """Read-only what-if calculation for one bounded, admin-owned report."""
+        """Separate administrator intent from the bounded, read-only month preview."""
         if not request["hass_user"].is_admin:
             return self.json({}, status_code=403)
         co = request.app["hass"].data.get(DOMAIN, {}).get(entry_id)
         if co is None:
             return self.json({}, status_code=404)
+        if year=="control":
+            if not request.content_length or request.content_length>512:
+                return self.json({}, status_code=400)
+            planner = getattr(co,"daily_planner",None)
+            manager = planner.sem_manager() if planner else None
+            if not manager or getattr(manager,"master_contract",None)!=1:
+                return self.json({},status_code=409)
+            try:
+                intent=await request.json()
+            except (TypeError,ValueError):
+                return self.json({},status_code=400)
+            if (not isinstance(intent,dict) or set(intent)!={"enabled","entity"}
+                    or type(intent["enabled"]) is not bool or not manager.model_entity_id
+                    or intent["entity"]!=manager.model_entity_id or manager is not planner.sem_manager()
+                    or manager._model_source() is not planner):
+                return self.json({},status_code=409)
+            await manager.set_model(intent["enabled"])
+            return self.json({"enabled":manager.model_enabled})
         if (len(year)!=4 or not year.isdecimal() or not request.content_length
                 or request.content_length>320000 or getattr(co,"_preview_busy",False)):
             return self.json({}, status_code=400)
@@ -100,6 +118,13 @@ class BalanceView(HomeAssistantView):
                         and advice.get("date")==now.date().isoformat()):
                     context["adaptive"] = dict(advice["adaptive"], at=advice["at"], checked=raw,
                                                reserve_pct=advice.get("reserve_pct"))
+            if getattr(manager,"master_contract",None)==1:
+                context["permitted_kw"]=options.get("permitted_kw",0)
+            if getattr(manager,"paired_master",False) and callable(getattr(planner,"sem_policy",None)):
+                proposal=planner.sem_policy(manager)
+                if proposal and proposal["window"] and not proposal.get("checking"):
+                    context["cost"] = dict(proposal["economics"],window=proposal["window"],
+                                           expires=proposal["expires"],revision=proposal["revision"])
             return self.json({
                 **context,
                 "version": 1,

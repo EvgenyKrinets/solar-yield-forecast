@@ -362,6 +362,14 @@ class DailyPlanner:
 
     weather_contract = 2
     weather_hold_seconds = 30
+    master_contract = 1
+
+    def sem_policy(self, manager):
+        from .dispatch import offer
+        try:
+            return offer(self,manager,datetime.now(self.coordinator.tz))
+        except (KeyError,AttributeError,ValueError,TypeError,IndexError,OverflowError,OSError):
+            return None
 
     def __init__(self, coordinator):
         self.coordinator = coordinator
@@ -536,7 +544,8 @@ class DailyPlanner:
             manager = self.sem_manager()
             if manager is None:
                 return "binding"
-            if not getattr(manager, "model_enabled", False) or not manager.enabled or manager.forced:
+            master = getattr(manager,"master_contract",None)==1
+            if not getattr(manager, "model_enabled", False) or (not master and not manager.enabled) or manager.forced:
                 return "disabled"
             now = datetime.now(co.tz)
             stamp = now.timestamp()
@@ -552,6 +561,8 @@ class DailyPlanner:
             if until <= stamp:
                 return "night"
             options = settings(co.config)
+            if master and not options.get("permitted_kw"):
+                return "target"
             if options.get("permitted_kw",0)>0:
                 from .balance import hardware_snapshot
                 telemetry = hardware_snapshot(co.hass)
@@ -591,7 +602,7 @@ class DailyPlanner:
                 # The original lease never exceeds 30 min. Beyond the hourly
                 # boundary it is only usable as an acknowledged, frozen hold.
                 limit += self.weather_hold_seconds
-            sem = int(base), manager.tariff_enabled
+            sem = int(base), (manager.effective_night if master else manager.tariff_enabled)
             key = (id(manager), now.date(), soc_id, reserve_id, sem, options, contract,
                    "fresh" if mode == "checking" else mode,
                    checked if contract == 2 else None, co.data.get("weather_revision"))
@@ -787,10 +798,15 @@ class DailyPlanner:
                 revision = co.data.get("weather_revision")
                 profiles = co.data.get("power_profiles_by_date", {})
                 effective = dict(options, reserve_pct=inputs.get("reserve_pct", options["reserve_pct"]))
-                inputs = dict(inputs, downside=self._signal(now))
+                inputs = dict(inputs, downside=self._signal(now),start_stamp=now.timestamp())
                 plan = await co.hass.async_add_executor_job(
                     calculate, now, profiles, effective, inputs, self._prior)
                 plan["weather_revision"] = revision
+                plan["dispatch_options"] = options
+                plan["dispatch_id"] = uuid4().hex
+                profile = inputs.get("load_profile",{})
+                plan["complete_load"] = (profile.get("source")=="meters" and len(profile.get("hours",()))==24
+                                         and all(v is not None for v in profile["hours"]))
                 plan["reserve_source"] = inputs.get("reserve_source", "manual")
                 plan["reserve_entity"] = inputs.get("reserve_entity")
                 plan["reserve_pct"] = effective["reserve_pct"]

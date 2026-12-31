@@ -121,7 +121,7 @@ def _simulate(dates, options, start, quotas, *, target=None, hold=False, pct=90,
         # A separate counterfactual only. Don't discharge into a future deficit
         # or use power already committed to the house.
         sales = {}
-        if release and goal["release_dc"] and dawn:
+        if (release is True or release == key) and goal["release_dc"] and dawn:
             remaining = min(goal["release_dc"], max(0., open_dc-max(reserve, want-goal["reliable_dc"]))) * eta
             for j in reversed(range(dawn)):
                 pv, load, dt, cheap, _ = rows[j]
@@ -323,6 +323,23 @@ def evaluate(dates, options, inputs, start, quotas, *, sem=None, trace_start=Non
                   carry_pct=winner["days"][0]["end_pct"],
                   load_source=inputs.get("load_profile",{}).get("source","fallback"),
                   permitted=bool(options.get("permitted_kw")), hold=winner["days"][0]["hold"])
+    if not comparisons and sem is None and options.get("permitted_kw",0) and len(dates)>=2:
+        # This separate offer never authorizes an unbounded discharge. Keep normal
+        # opportunity costs unless the model actually runs out of space.
+        reference = run(hold=True,pct=pct,high=high)
+        today = reference["days"][0]
+        g = today["goal"]
+        bright = next((d for d in reference["days"] if d["goal"]["last"]>=0), today)
+        lost = min(bright["clip"]*eta,bright["goal"]["release_dc"])
+        need = max(.01, start-reserve)
+        until_light = sum(x[2] for x in dates[0][1][:g["first"]])
+        sale = run(hold=True,pct=pct,high=high,release=dates[0][0]) if g["release_dc"]>0 else reference
+        gain = sale["net"]-reference["net"]
+        output["dispatch"] = dict(
+            initial_pct=100*start/size, spill=min(1.,lost/need),
+            essential_pct=min(100.,100*(reserve+(g["morning_home_kwh"]+g["buffer_kwh"])/eta+g["risk_dc"])/size),
+            morning_dc=min(g["release_dc"],sale["days"][0]["morning_kwh"]/eta) if gain>=threshold else 0.,
+            morning_gain=gain, dawn=(inputs.get("start_stamp") or 0)+until_light*3600)
     if comparisons:
         output["scenarios"] = {k:{f:v for f,v in r.items() if f!="days"} for k,r in cases.items()}
     return winner["days"], output
