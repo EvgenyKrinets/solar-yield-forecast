@@ -11,6 +11,7 @@ import calendar
 from datetime import datetime, time, timedelta
 import logging
 import math
+from uuid import uuid4
 
 from .tariff import compare_sem, day_windows, rates_at
 
@@ -394,6 +395,49 @@ class DailyPlanner:
             return next(iter(managers.values()))
         return None
 
+    def display_status(self, manager):
+        """Read-only evidence for the dashboards. Never request or renew a plan."""
+        if manager is None or manager is not self.sem_manager():
+            return None
+        co = self.coordinator
+        now = datetime.now(co.tz)
+        data = co.data or {}
+        status = {"version": 1, "weather": "missing", "accepted": False}
+        try:
+            raw = data.get("weather_updated_at") or getattr(co, "weather_updated_at", None)
+            if raw:
+                weather = datetime.fromisoformat(raw)
+                if weather.tzinfo is not None:
+                    status["updated"] = weather.timestamp()
+            if co.weather_error or not getattr(co, "last_update_success", True):
+                status["weather"] = "error"
+            elif data.get("weather_status", "fresh") != "fresh":
+                status["weather"] = "source"
+            elif "updated" in status:
+                age = now.timestamp() - status["updated"]
+                if age < 0:
+                    status["weather"] = "clock"
+                elif age >= 1800:
+                    status["weather"] = "age"
+                else:
+                    status["weather"] = "profile"
+                    points = data.get("power_profiles_by_date", {}).get(now.date().isoformat())
+                    if _daylight_until(now, points) is not None:
+                        status["weather"] = "fresh"
+        except (KeyError, AttributeError, TypeError, ValueError, OverflowError, OSError):
+            pass
+        if getattr(manager, "model_status", None) == "active":
+            offer = self.sem_plan(manager)
+            status["accepted"] = bool(
+                offer and offer.get("revision")
+                and offer["revision"] == getattr(manager, "model_revision", None)
+                and offer["baseline_w"] == manager.params.get("export_target")
+                and offer["target_w"] == getattr(manager, "model_target_w", None)
+                and offer["gain"] == getattr(manager, "model_gain", None)
+                and offer["expires_at"] == getattr(manager, "model_expires_at", None)
+            )
+        return status
+
     def _snapshot(self):
         """Read only current in-memory HA state. Return a reason on any gap."""
         from .balance import _read_percent, reserve_snapshot, settings
@@ -484,7 +528,8 @@ class DailyPlanner:
             return None
         saved, plan = self._control
         day = plan["days"][0]
-        return dict(version=1, source=self.coordinator.entry.entry_id, date=day["date"],
+        return dict(version=1, revision=plan.get("revision"),
+                    source=self.coordinator.entry.entry_id, date=day["date"],
                     issued_at=saved["now"].timestamp(), expires_at=min(saved["until"], current["until"]),
                     target_w=day["target_w"], baseline_w=day["baseline_w"],
                     reserve_pct=plan["reserve_pct"], soc_pct=saved["soc"],
@@ -546,6 +591,9 @@ class DailyPlanner:
                 self._failure = "weather"
                 return
             plan.update(snapshot["reserve"])
+            # Opaque identity of this complete calculation, including future SOC.
+            # No effect on the offer lifetime, dispatch, or control decisions.
+            plan["revision"] = uuid4().hex
             self._control = snapshot, plan
         except Exception:
             self._control = None

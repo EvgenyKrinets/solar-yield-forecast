@@ -61,6 +61,14 @@ def test_autonomous_plan_separate_from_advisor_and_fast_reads(site):
         assert type(offer["baseline_w"]) is int and offer["baseline_w"] == 9300
         assert type(offer["target_w"]) is int and offer["target_w"] in (9300, 0, 7500, 11200, 15000)
         assert (offer["target_w"] == 9300) == (offer["gain"] == 0)
+        site.manager.model_status = "active"
+        site.manager.model_target_w = offer["target_w"]
+        site.manager.model_gain = offer["gain"]
+        site.manager.model_expires_at = offer["expires_at"]
+        site.manager.model_revision = offer["revision"]
+        assert p.display_status(site.manager)["accepted"]
+        site.manager.model_expires_at -= 1
+        assert not p.display_status(site.manager)["accepted"]
         assert p.control_plan["control"] and "control" not in p.plan
         assert p.control_plan["days"][2]["date"] == "2027-01-02"
         for day in p.control_plan["days"]:
@@ -121,6 +129,50 @@ def test_existing_offer_rechecked_on_each_read(site, change, reason):
         change(site)
         assert p.sem_plan(site.manager) is None and p.control_plan is None
         assert p.control_reason == reason
+
+    asyncio.run(run())
+
+@pytest.mark.parametrize("age,expected", [(-1, "clock"), (1799, "fresh"), (1800, "age"), (11000, "age")])
+def test_display_weather_gate(site, age, expected):
+    site.co.data["weather_updated_at"] = (NOW - timedelta(seconds=age)).isoformat()
+    assert site.planner.display_status(site.manager)["weather"] == expected
+    assert site.planner.display_status(object()) is None
+    if expected != "fresh":
+        assert site.planner.control_reason == "weather"
+    site.co.weather_error = "timeout"
+    assert site.planner.display_status(site.manager)["weather"] == "error"
+
+
+def test_display_profile_gaps_do_not_trigger_refresh(site):
+    site.points.pop()
+    assert site.planner.display_status(site.manager)["weather"] == "profile"
+    site.co.data["weather_updated_at"] = "bad"
+    assert site.planner.display_status(site.manager)["weather"] == "missing"
+    assert site.planner._sem_task is None
+
+def test_equal_target_gain_and_expiry_are_not_an_acknowledgement(site):
+    async def run():
+        p, manager = site.planner, site.manager
+        manager.params["export_target"] = 2000
+        p.request_sem_plan()
+        await p._sem_task
+        snapshot, plan = p._control
+        # A and B are both 2 kW holds with the same monetary result.
+        day = dict(plan["days"][0], target_w=2000, baseline_w=2000, held=True)
+        plan["days"][0] = day
+        first = p.sem_plan(manager)
+        manager.model_status = "active"
+        manager.model_revision = first["revision"]
+        manager.model_expires_at = first["expires_at"]
+        manager.model_target_w, manager.model_gain = 2000, 0
+        assert p.display_status(manager)["accepted"]
+        trace = day["soc_trace"][:-1] + [[day["soc_trace"][-1][0], 49]]
+        p._control = snapshot, dict(plan, revision="b"*32, days=[dict(day, soc_trace=trace)])
+        assert not p.display_status(manager)["accepted"]
+        manager.model_revision = "b"*32
+        assert p.display_status(manager)["accepted"]
+        manager.model_gain = 0.01
+        assert not p.display_status(manager)["accepted"]
 
     asyncio.run(run())
 

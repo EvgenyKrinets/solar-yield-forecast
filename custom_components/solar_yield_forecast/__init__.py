@@ -36,6 +36,26 @@ class BalanceView(HomeAssistantView):
         coordinator = request.app["hass"].data.get(DOMAIN, {}).get(entry_id)
         if coordinator is None:
             return self.json({}, status_code=404)
+        if year == "today":
+            # Small admin-only view. Never generate a financial report or start a plan.
+            from .balance import TARGETS, settings
+
+            options = settings(coordinator.config)
+            planner = getattr(coordinator, "daily_planner", None)
+            manager = planner.sem_manager() if planner else None
+            setting = getattr(manager, "setting", None)
+            standard = all(options.get(f"target{i}") == value
+                           for i, value in enumerate(TARGETS, 1))
+            return self.json({
+                "version": 1,
+                "model_entity_id": getattr(manager, "model_entity_id", None),
+                "cap_kw": options.get("cap"),
+                # A schedule equivalent is not evidence of a registered limit.
+                "iec_reference_kw": 15 if standard else None,
+                "soc": setting("soc_entity") if callable(setting) else options.get("soc_sensor"),
+                "reserve": setting("reserve_soc_entity") if callable(setting) else options.get("reserve_sensor"),
+                "export": setting("export_entity") if callable(setting) else None,
+            })
         if year == "current":
             year = str(datetime.now(coordinator.tz).year)
         if not year.isdecimal() or len(year) != 4 or not 2000 <= int(year) <= 2100:
@@ -51,11 +71,10 @@ class BalanceView(HomeAssistantView):
                 result["model_entity_id"] = entity
             if getattr(manager, "model_enabled", False):
                 result["model_enabled"] = True
-                offer = planner.sem_plan(manager)
+                evidence = planner.display_status(manager)
                 result["daily_plan"] = (
                     planner.control_plan
-                    if offer and manager.model_status == "active"
-                    and manager.model_target_w == offer["target_w"]
+                    if evidence and evidence["accepted"]
                     else None
                 )
             else:
