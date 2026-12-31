@@ -13,7 +13,9 @@ async function check(browser,lang,desktop){
     await panel.evaluate(host=>{
       const api=host.hass.callApi, id='switch.test_control', calls=window.calls=[];
       const data={version:1,model_entity_id:id,soc:'sensor.level',reserve:'number.backup',export:'sensor.export_power',
-        cap_kw:16,iec_reference_kw:15,
+        cap_kw:16,iec_reference_kw:15,permitted_kw:14,
+        cost:{purchase:.5171,missed:.53333,wear:.06,battery:.59333,revision:'f'.repeat(32),
+          expires:Date.now()/1000+800,window:'night'},
         adaptive:{at:new Date().toISOString(),checked:new Date(Date.now()-120000).toISOString(),
           reserve_pct:12,high:true,load_source:'meters',cap_kw:16,horizon:3,guide:90,free_dc:13.2,export_kwh:104,
           goal:{date:'2027-01-05',discount_minute:1381,evening_kwh:9,buffer_kwh:2.4,morning_home_kwh:1.8,
@@ -34,7 +36,13 @@ async function check(browser,lang,desktop){
           display:{...base,...display},...changes};
         const entity={state:status==='off'?'off':'on',attributes};
         host.hass={...host.hass,states:{...states,[id]:entity},callService:(...args)=>calls.push(args),
-          callApi:async(method,url)=>{
+          callApi:async(method,url,body)=>{
+            if(method==='POST'&&url.endsWith('/control')){
+              window.adminCalls.push({url,body});
+              window.publish(body.enabled?'paused':'off','waiting',{},{
+                dispatch:{schema:1,paired:true,owner:body.enabled?'solar':'manual'}});
+              return {enabled:body.enabled};
+            }
             if(method!=='GET')throw Error('Unexpected write');
             if(url.endsWith('/today'))return data;
             const report=await api(method,url);
@@ -69,6 +77,17 @@ async function check(browser,lang,desktop){
     assert.ok(await box.evaluate(el=>[el,el.parentElement,...el.querySelectorAll('section')].every(n=>n.clientWidth+1>=n.scrollWidth)));
     assert.equal(await panel.locator('iframe').count(),0);
     await screenshot('today-paused');
+    await page.evaluate(()=>publish('paused','night',{},{
+      dispatch:{schema:1,paired:true,owner:'solar',window:'night',revision:'f'.repeat(32),
+        policy:'verified',expires:Date.now()/1000+600,night:true,grid:false}}));
+    assert.match(await banner.innerText(),/0[.,]59333/);
+    assert.match(await banner.innerText(),/0[.,]5171/);
+    assert.match(await box.innerText(),/14\s/);
+    await screenshot('today-master');
+    await page.evaluate(()=>publish('paused','night',{},{
+      dispatch:{schema:1,paired:true,owner:'solar',window:'night',revision:'e'.repeat(32),
+        policy:'verified',expires:Date.now()/1000+600,night:true,grid:false}}));
+    assert.doesNotMatch(await banner.innerText(),/0[.,]59333/);
     await page.evaluate(()=>publish());
     assert.equal(await banner.getAttribute('data-mode'),'active');
     assert.match(await box.innerText(),/7[.,]5/);
@@ -125,6 +144,19 @@ async function check(browser,lang,desktop){
     assert.ok(await frame.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await frame.locator('#semPlan').evaluate(el=>el.scrollIntoView());
     await screenshot('monthly');
+    await page.evaluate(()=>{
+      window.adminCalls=[];
+      window.publish('paused','waiting',{},{dispatch:{schema:1,paired:true,owner:'solar'}});
+    });
+    page.on('dialog',d=>d.accept());
+    for(const enabled of [false,true]){
+      const el=panel.locator('#modelSwitch');
+      if(desktop)await el.click({timeout:3500});else await el.tap({timeout:3500});
+      const {url,body}=await page.evaluate(()=>window.adminCalls.at(-1));
+      assert.match(url,/solar_yield_forecast\/balance\/[^/]+\/control$/);
+      assert.deepEqual(body,{enabled,entity:'switch.test_control'});
+    }
+    assert.equal(await page.evaluate(()=>window.adminCalls.length),2);
     await panel.evaluate(host=>{host.hass={...host.hass,user:{id:'other',is_admin:false}}});
     assert.equal(await box.textContent(),'');
     assert.equal(await panel.locator('iframe').count(),0);
