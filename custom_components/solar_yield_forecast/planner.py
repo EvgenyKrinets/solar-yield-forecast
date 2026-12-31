@@ -14,6 +14,7 @@ import math
 from uuid import uuid4
 
 from .tariff import compare_sem, day_windows, rates_at
+from .adaptive import bounded, evaluate
 
 _LOGGER = logging.getLogger(__name__)
 SHARE = {6: 1, 7: 1, 8: .5, 9: .75}
@@ -207,6 +208,29 @@ def calculate(now, profiles, options, inputs, prior=None, sem=None):
         quotas[key[:7]] = quotas.get(key[:7], 0.) + share * sum(r[2] for r in rows) / 24
     if not dates:
         return result
+    # The advisory trajectory is separate from the existing executable offer.
+    # A model cap or IEC equivalent cannot authorize higher export.
+    strict = sem is not None and options.get("permitted_kw", 0)>0
+    if known and len(dates)>=2 and not result["below_reserve"]:
+        constrained = bounded(options, inputs)
+        if not strict or (
+                inputs.get("adaptive_peer") and profile.get("source") == "meters"
+                and all(v is not None for v in profile["hours"])
+                and 0 < constrained["cap"] and sem[0] <= constrained["cap"]*1000
+                and constrained["charge_kw"]>0):
+            trajectory, summary = evaluate(
+                dates, constrained, inputs, initial, quotas,
+                sem=sem if strict else None, trace_start=now.timestamp() if strict else None)
+            result["adaptive"] = summary
+            if strict:
+                for d in trajectory:
+                    d.update(baseline_w=sem[0], baseline=7 if sem[1] else 6,
+                             held=d["target_w"] == sem[0], threshold=summary["threshold"],
+                             delta=summary["gain"], morning_gain=None, morning_effect=None)
+                result.update(days=trajectory, control=True)
+                return result
+    if strict:
+        return result
     # Group identical end states. The terminal value is credited once, and
     # the same starting energy is deducted on every path.
     terminal = value_per_kwh(options, dates[-1][2])
@@ -348,6 +372,26 @@ class DailyPlanner:
         self._stopped = False
         self._sem_task = self._control = self._failure = None
         self._attempt = None
+        self._advice_key = self._last_advice = None
+
+    def _signal(self, now):
+        """Use measured PV only for a recent downside, never invent clipped PV."""
+        co = self.coordinator
+        pairs = getattr(co, "live_comparisons", ())[-3:]
+        try:
+            ratios = [p["actual_kw"]/p["forecast_interval_mean_kw"] for p in pairs
+                      if 0 <= now.timestamp()-datetime.fromisoformat(p["time"]).timestamp() < 1200
+                      and p["forecast_interval_mean_kw"] >= 1]
+            if len(ratios)>=2 and max(ratios)<.8:
+                return max(.3, round(max(ratios)*10)/10)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            pass
+        return 1.
+
+    def _advice_state(self, now, options):
+        from .balance import _live_soc
+        co = self.coordinator
+        return ((co.data or {}).get("weather_revision"), self._signal(now), _live_soc(co,options))
 
     def start(self):
         self._unsubscribe = self.coordinator.async_add_listener(self.check)
@@ -371,11 +415,14 @@ class DailyPlanner:
         if (self._stopped or co.weather_error or not co.data
                 or self._task and not self._task.done()):
             return
-        today = datetime.now(co.tz).date().isoformat()
+        now = datetime.now(co.tz)
+        today = now.date().isoformat()
         if self.plan and self.plan["date"] == today:
             from .balance import reserve_snapshot, settings
             try:
-                current = reserve_snapshot(co, settings(co.config))
+                options = settings(co.config)
+                current = reserve_snapshot(co, options)
+                signal = self._advice_state(now, options)
             except Exception:
                 _LOGGER.exception("Cannot check the reserve source")
                 self.plan = None
@@ -383,7 +430,14 @@ class DailyPlanner:
             if (self.plan["days"] or self.plan.get("reserve_source") == "unavailable") and all(
                 self.plan.get(k) == v for k, v in current.items()
             ):
-                return
+                old = self._advice_key
+                age = now.timestamp()-(self._last_advice or 0)
+                if old and age < 900:
+                    stable = signal[:2] == old[:2] and (
+                        signal[2] == old[2] or signal[2] is not None and old[2] is not None
+                        and abs(signal[2]-old[2])<2)
+                    if stable or age<60:
+                        return
         self._task = co.hass.async_create_task(self.refresh())
 
     def sem_manager(self):
@@ -498,6 +552,13 @@ class DailyPlanner:
             if until <= stamp:
                 return "night"
             options = settings(co.config)
+            if options.get("permitted_kw",0)>0:
+                from .balance import hardware_snapshot
+                telemetry = hardware_snapshot(co.hass)
+                if (getattr(manager, "adaptive_contract", None) != 1 or contract != 2
+                        or telemetry.get("inverter_cap_kw",0)<=0 or telemetry.get("charge_cap_kw",0)<=0):
+                    return "target"
+                options["cap"] = min(options["cap"], options["permitted_kw"], telemetry["inverter_cap_kw"])
             if compare_sem(co.hass, co.tz, options, now.date()) != "match":
                 return "tariff"
             base = manager.params.get("export_target")
@@ -536,6 +597,7 @@ class DailyPlanner:
                    checked if contract == 2 else None, co.data.get("weather_revision"))
             return dict(key=key, now=now, sem=sem, options=options, reserve=reserve,
                         soc=soc, weather=checked, mode=mode, contract=contract,
+                        downside=self._signal(now) if options.get("permitted_kw") else 1.,
                         until=min(until, checked + limit))
         except Exception:
             return "error"
@@ -610,6 +672,8 @@ class DailyPlanner:
         evidence = ({"mode": "checking" if self._holding(current) else "fresh",
                      "checked_at": saved["weather"]}
                     if saved["contract"] == 2 else {})
+        if saved["options"].get("permitted_kw"):
+            evidence.update(adaptive=1, authorized_w=int(plan["adaptive"]["cap_kw"]*1000))
         return dict(version=saved["contract"], **evidence, revision=plan.get("revision"),
                     source=self.coordinator.entry.entry_id, date=day["date"],
                     issued_at=saved["now"].timestamp(), expires_at=min(saved["until"], current["until"]),
@@ -648,7 +712,9 @@ class DailyPlanner:
             near_poll = (current["contract"] == 2 and 3480 <= stamp - current["weather"] < 3600
                          and saved["now"].timestamp() < current["weather"] + 3480
                          and saved["until"] < current["until"])
-            if (saved["weather"] == current["weather"] and not near_poll
+            due = (current["options"].get("permitted_kw") and (
+                stamp-saved["now"].timestamp()>=900 or current["downside"]!=saved["downside"]))
+            if (saved["weather"] == current["weather"] and not near_poll and not due
                     and _soc_drift(plan["days"][0]["soc_trace"], stamp, current["soc"]) < 2):
                 return
         else:
@@ -673,7 +739,12 @@ class DailyPlanner:
                     break
                 profiles[date.isoformat()] = co.data["power_profiles_by_date"].get(date.isoformat())
             inputs = await optimizer_inputs(co, now)
-            inputs.update(snapshot["reserve"], live_soc=snapshot["soc"])
+            manager = self.sem_manager()
+            inputs.update(snapshot["reserve"], live_soc=snapshot["soc"],
+                          adaptive_peer=getattr(manager,"adaptive_contract",None)==1,
+                          prior_target=getattr(manager,"model_target_w",None),
+                          dead_band=getattr(manager,"params",{}).get("dead_band",0),
+                          downside=snapshot["downside"])
             plan = await co.hass.async_add_executor_job(
                 calculate, now, profiles, options, inputs, None, snapshot["sem"])
             current = self._snapshot()
@@ -713,17 +784,22 @@ class DailyPlanner:
                     yesterday = (now.date() - timedelta(days=1)).isoformat()
                     self._prior = (self.plan["days"][0]["s"] if self.plan["date"] == yesterday
                                    and self.plan["days"] else None)
+                revision = co.data.get("weather_revision")
                 profiles = co.data.get("power_profiles_by_date", {})
                 effective = dict(options, reserve_pct=inputs.get("reserve_pct", options["reserve_pct"]))
+                inputs = dict(inputs, downside=self._signal(now))
                 plan = await co.hass.async_add_executor_job(
                     calculate, now, profiles, effective, inputs, self._prior)
+                plan["weather_revision"] = revision
                 plan["reserve_source"] = inputs.get("reserve_source", "manual")
                 plan["reserve_entity"] = inputs.get("reserve_entity")
                 plan["reserve_pct"] = effective["reserve_pct"]
                 if (self._stopped or co.weather_error or datetime.now(co.tz).date() != now.date()
-                        or settings(co.config) != options):
+                        or settings(co.config) != options or revision != (co.data or {}).get("weather_revision")):
                     return None
                 self.plan = plan
+                self._last_advice = now.timestamp()
+                self._advice_key = self._advice_state(now, options)
                 return plan
             except Exception:
                 _LOGGER.exception("Daily battery plan unavailable")

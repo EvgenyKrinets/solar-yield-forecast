@@ -47,6 +47,11 @@ jobs:
       - run: node --test tests/browser-webkit.cjs
       - run: npx playwright install --with-deps chromium
       - run: node tests/browser-today.cjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pytest aiohttp voluptuous
+      - run: node tests/browser-adaptive.cjs
   tariffs:
     name: Solar tariff calendar vs SEM 4.2.1
     runs-on: ubuntu-24.04

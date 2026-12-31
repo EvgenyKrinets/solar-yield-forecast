@@ -384,17 +384,21 @@
       },
       "optimizer": {
         "title": "Optimizer",
-        "description": "These settings affect the model and its recommendations only. Solar Yield Forecast does not change the inverter or Sungrow Energy Manager.",
+        "description": "The model considers SOC, reserve and sale terms. Only SEM can act on a target when control is enabled.",
         "data": {
           "reserve_sensor": "Sungrow backup reserve",
           "soc_sensor": "Current battery charge (SOC)",
           "reserve_pct": "Reserve without Sungrow, %",
+          "solar_goal_pct": "Solar surplus SOC guide, %",
+          "permitted_kw": "Permitted export for planning, kW",
           "switch_threshold": "Minimum monthly gain to switch strategies"
         },
         "data_description": {
           "reserve_sensor": "Optional. Select the reserve setting in percent to override Sungrow Energy Manager (SEM). Clear the field to look it up in SEM or by the name Battery Reserved SoC for Backup. If the source is unavailable or ambiguous the model blocks discharge.",
           "soc_sensor": "Optional. Select a sensor reporting current battery charge in percent for the daily plan. Leave blank to use the SOC sensor from a single SEM installation. Without a reading the plan starts at the reserve.",
           "reserve_pct": "Used only if there is no explicit source, SEM or recognized Sungrow setting. A stricter usable capacity limit takes precedence.",
+          "solar_goal_pct": "End-of-sunlight guide. Load and discounts determine ordinary days. The battery settings remain unchanged.",
+          "permitted_kw": "Enter the agreed limit. Zero keeps the adaptive calculation in preview. A positive value permits adaptive targets with Model Control enabled and compatible SEM. This leaves the hardware limit unchanged.",
           "switch_threshold": "Minimum extra benefit in ₪ per month required to change strategy. For a daily plan, the model divides this amount by the number of days in that month. Enter 0 for no minimum gain."
         }
       },
