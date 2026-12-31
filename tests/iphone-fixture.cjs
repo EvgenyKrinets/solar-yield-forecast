@@ -92,6 +92,11 @@ async function mount(browser, language, landscape, run, { dailyPlan = false, des
           if (path.startsWith('history/period/')) return [[]];
           if (path === 'solar_yield_forecast/profile/' + date) return profile;
           if (path === 'solar_yield_forecast/balance/fixture/current') return balance;
+          if (path === 'solar_yield_forecast/balance/fixture/2026') return balance;
+          if (path === 'solar_yield_forecast/balance/fixture/2027') return {
+            ...balance, year: 2027, grid: {}, pv: {},
+            rates: balance.rates.map((r, i) => ({ ...r, day: i < 3 ? 0.7 : 0.72 })),
+          };
           throw Error('Unexpected endpoint ' + path);
         },
       };

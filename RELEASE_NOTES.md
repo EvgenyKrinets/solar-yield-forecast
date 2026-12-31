@@ -1,22 +1,19 @@
-## Solar Yield Forecast 1.22.0
+## Solar Yield Forecast 1.22.1
 
 ### Русский
 
-- Вкладка **Сегодня** показывает генерацию, импорт, экспорт, заряд и резерв, базовую и действующую цель SEM. Норматив IEC, расчётный предел и показания лимита инвертора разделены.
-- Обе панели показывают причину паузы и свежесть прогноза. Для подтверждения плана сверяется версия расчёта, даже когда мощность цели не изменилась.
-- В **Оптимизации** выгода модели отделена от ожидаемой выплаты. Совпадающие сценарии сгруппированы, полный рейтинг из 14 строк сохранён. Пропуски в истории батареи отмечены отдельно.
-- Исправлена навигация через «Ещё» на небольших экранах. Для полной сверки плана используйте SEM 4.5.0. Обновите обе интеграции, перезапустите Home Assistant и обновите страницу. Настройки и история сохраняются.
+- В «Оптимизация → Окупаемость» срок считается от запуска. Часть первого месяца учитывается по дням работы. Для следующих лет используется полный календарный прогноз.
+- Закрытые месяцы с показаниями, расчёт пропусков и альтернативный сценарий разделены. Вариант без батареи служит для сравнения. Если отчёт за год недоступен, загрузку можно повторить.
+- Обновите обе интеграции через HACS, перезапустите Home Assistant один раз и обновите страницу. Тарифы и настройки сохраняются.
 
 ### English
 
-- **Today** shows live power, SOC, backup reserve and the base and effective SEM targets. The IEC schedule equivalent, simulation cap and inverter limit readback are separate.
-- Both panels explain pauses and forecast freshness. A matching calculation revision is required to confirm a plan, even when the power target is unchanged.
-- **Optimization** separates modeled benefit from estimated payout. Matching results are grouped with all 14 scenarios retained. Missing battery data is marked explicitly.
-- Fixed navigation through More on small screens. Pair with SEM 4.5.0 for plan verification. Update both integrations, restart Home Assistant and refresh the page. Settings and history are preserved.
+- Optimization → Payback starts at commissioning. Only operating days count in a partial first month. A full future calendar profile supplies subsequent years.
+- Metered months, modeled gaps and the hypothetical alternative are identified separately. The no-storage case is a benchmark. A missing annual report can be retried.
+- Update both integrations in HACS, restart Home Assistant once and reload the page. Tariffs and settings are preserved.
 
 ### עברית
 
-- **היום** מציג ייצור, יבוא, יצוא, מצב טעינה, רזרבה ויעדי SEM. הספק לפי טבלת IEC, מגבלת המודל וקריאת הממיר מוצגים בנפרד.
-- שתי התצוגות מציגות את סיבת ההשהיה ואת עדכניות התחזית. אימות התוכנית מתבצע לפי גרסת החישוב גם כשהיעד זהה.
-- ב**מיטוב** מוצגים בנפרד התועלת במודל והתשלום המשוער. תוצאות זהות מקובצות וכל 14 התרחישים נשמרים. נתונים חסרים מסומנים.
-- תוקן הניווט דרך ״עוד״ במסכים קטנים. לאימות התוכנית יש לעדכן גם את SEM לגרסה 4.5.0, להפעיל מחדש את Home Assistant ולרענן את הדף. ההגדרות וההיסטוריה נשמרות.
+- במסך מיטוב ← החזר השקעה הספירה מתחילה במועד ההפעלה. בחודש הראשון נספרים רק ימי הפעילות. לשנים הבאות משמש פרופיל של שנה עתידית מלאה.
+- חודשים עם מדידות, פערים שהושלמו במודל וחלופה מחושבת מוצגים בנפרד. התרחיש ללא סוללה משמש להשוואה. ניתן לנסות שוב לטעון דוח שנתי חסר.
+- עדכנו את שתי האינטגרציות ב־HACS, הפעילו מחדש את Home Assistant פעם אחת ורעננו את הדף. התעריפים וההגדרות נשמרים.

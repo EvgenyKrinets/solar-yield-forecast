@@ -109,6 +109,10 @@ summary,button,select{min-height:44px}
 .result-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
 .result-summary>div{padding:12px 0;border-block-end:1px solid var(--line)}
 .result-summary b{display:block;margin-top:4px;font-size:20px;font-weight:600}
+#paybackReport .investment{display:flex;flex-wrap:wrap;gap:8px 22px;color:var(--mut)}
+#paybackReport .investment bdi{font-weight:600;color:var(--ink)}
+#paybackReport[data-recovery="true"] > section:first-child table tbody tr:first-child td{font-weight:600}
+#paybackReport .key{margin-block-end:8px}
 .combined .pair{gap:14px;overflow-wrap:anywhere}
 @media(min-width:990px){.model-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}}
 
@@ -590,14 +594,15 @@ function dispatch(pv, load, soc, dt, s, discount, r, common=0, capacity=usableFo
 
 // Reconstruct the same pre-battery surplus for every candidate. Keep
 // overlapping grid directions (within-hour changes) in both billing totals.
-function measuredHours(m) {
-  if (iso(m,0)<launch || iso(m,days(m)-1)>=data.today) return null;
+function measuredHours(m,firstDay=0) {
+  if (iso(m,firstDay)<launch || iso(m,days(m)-1)>=data.today) return null;
   const hours=[];
-  for (let d=0;d<days(m);d++) {
+  for (let d=firstDay;d<days(m);d++) {
     const rec=data.grid[iso(m,d)];
     if (!rec?.flows?.length || rec.flows.length!==rec.hours || rec.cheap===null) return null;
     if (rec.hourly_cheap!==undefined && rec.hourly_cheap?.length!==rec.hours) return null;
     for(const [index,[h,exp,imp,charge,out,production]] of rec.flows.entries()) {
+      if(![exp,imp,charge,out].every(x=>Number.isFinite(x)&&x>=0))return null;
       const surplus=exp-imp+charge-out;
       const load=Number.isFinite(production)?cl(production-surplus):Math.max(household(h),-surplus);
       // Report original measured costs. Alternate dispatch uses the hour's mean power.
@@ -624,8 +629,9 @@ const backupKwh=()=>c.capacity-usableFor();
 const socFraction=stored=>c.capacity>0?(backupKwh()+stored)/c.capacity:0;
 const inventoryRate=r=>Math.sqrt(c.eff/100)*cl(Math.min(r.day,r.night)-c.wear);
 const threshold=()=>Math.max(0,c.switch_threshold??5);
-const carryCache=new Map();
+let carryCache=new Map();
 function invalidateFrom(m){
+  recoveryYears.clear();
   for(let i=m;i<12;i++){
     monthlyCache.delete(i);
     rankedMonths.delete(i);
@@ -745,9 +751,9 @@ function selectSurplus(value){
   surplusOnly=value;
   invalidateFrom(0);
 }
-const monthlyCache=new Map();
+let monthlyCache=new Map();
 // An advisory snapshot, scoped to one report month. Never send this to the inverter.
-const modelChoices=new Map();
+let modelChoices=new Map();
 // The report and its prices are immutable for the lifetime of this frame.
 // Reuse the expensive 17 simulations when changing language or selecting a winner.
 const rankedMonths=new Map();
@@ -797,13 +803,16 @@ function selectRecommended(m){
 
 function compareMonth(m) {
   if(monthlyCache.has(m))return monthlyCache.get(m);
-  const hours=measuredHours(m),r=data.rates[m];
+  if(iso(m,days(m)-1)<launch)return null;
+  const firstDay=iso(m,0)<launch?Number(launch.slice(8))-1:0;
+  const activeDays=days(m)-firstDay;
+  const hours=measuredHours(m,firstDay),r=data.rates[m];
   const byDay=arr(days(m),()=>[]);
   for(const row of hours||[]){
     byDay[row.d].push(row);
   }
   function replay(s) {
-    if(!hours)return sim(m,s);
+    if(!hours)return sim(m,s,modelChoice(m).sell,null,firstDay);
     const opening=s===1||s===-1?0:openingSoc(m);
     let soc=opening,exp=0,imp=0,out=0,charge=0,buy=0,baseline=0,rescued=0,loss=0;
     let plan,index=0;
@@ -825,44 +834,105 @@ function compareMonth(m) {
         rescued+=Math.min(row.charge,cl(row.pv-row.load-cap)*row.dt);
       }
     }
-    const bill=settle(exp,c.norm[m],r);
-    const gain=baseline-buy+bill.sale-bill.fine-c.annual*days(m)/365;
+    const bill=settle(exp,data.targets[m]*(activeDays/days(m)),r);
+    const gain=baseline-buy+bill.sale-bill.fine-c.annual*activeDays/365;
     // Meter results are actual cash and wear. Inventory marks only apply
     // to forecasts, never estimate a real meter's opening or closing SOC.
     return {...bill,exp,imp,out,charge,buy,baseline,gain,net:gain-out*c.wear,rescued,loss};
   }
   const choices=[0,1,4,5,6,7,8,9].map(s=>({...replay(s),s}));
   const current=hours?{...replay(-1),s:-1}:choices.find(x=>x.s===modelChoice(m).s);
-  const best=choices.reduce((a,b)=>b.net>a.net+1e-7?b:a,current);
   const no=choices.find(x=>x.s===1);
+  // A measured month is not a tested strategy. Storage-free is a benchmark only.
+  const best=choices.filter(x=>x!==no).reduce((a,b)=>b.net>a.net+1e-7?b:a);
   const summary=({ds,detail,...numbers})=>numbers;
   const result={current:summary(current),best:summary(best),no:summary(no),
-    choices:choices.map(summary),measured:!!hours,estimated:hours?.some(x=>x.estimated)};
+    choices:choices.map(summary),measured:!!hours,estimated:hours?.some(x=>x.estimated),
+    from:iso(m,firstDay),closed:iso(m,days(m)-1)<data.today,partial:firstDay>0};
   monthlyCache.set(m,result);
   return result;
 }
 
-function paybackSeries(cost,monthly,firstMonth) {
-  const points=[-cost];
-  let months=null;
-  for(let i=0;i<120;i++){
-    const gain=monthly[(firstMonth+i)%12]*(1-c.fade/100)**Math.floor(i/12);
-    points.push(points.at(-1)+gain);
-    if(months===null && points.at(-1)>=0)months=i+1;
-  }
-  return {points,months};
+// Year selection changes the breakdown, never the start of the investment.
+const recoveryYears=new Map();
+function recoveryPeriod(start,today){
+  const first=Number(start.slice(0,4)),month=Number(start.slice(5,7))-1;
+  const year=Number(today.slice(0,4));
+  const profile=Math.max(year+1,first+Number(!start.endsWith('-01-01')));
+  return {first,month,profile};
 }
 
-function sim(m, s = modelChoice(m).s, sellMorning=modelChoice(m).sell, start=null) {
+// Reuse the same tariff windows, meter replay and dispatch as the monthly
+// comparison. Keep only the summaries between requests. Never leak another
+// year's solar curves, SOC chain or per-month UI selections into the frame.
+function summarizeYear(report,prior){
+  const original={data,Y,cache,climatePlan,monthlyCache,carryCache,modelChoices};
+  try{
+    if(report.year!==Y)modelChoices=new Map();
+    data={...report,prior_soc_kwh:prior};
+    Y=report.year;
+    cache={};climatePlan=undefined;
+    monthlyCache=new Map();carryCache=new Map();
+    const rows=arr(12,compareMonth);
+    return {rows,closing:backupKwh()+openingSoc(12)};
+  }finally{
+    ({data,Y,cache,climatePlan,monthlyCache,carryCache,modelChoices}=original);
+  }
+}
+function benefit(v,key,scope){
+  if(scope===2)return v.no.net;
+  return scope===1?v[key].net-v.no.net:v[key].net;
+}
+
+function paybackSeries(cost,monthly,firstMonth,prefix=[]){
+  const points=[-cost],flows=[];
+  let months=null;
+  for(let i=0;i<120;i++){
+    const row=prefix[i];
+    const raw=row?row.amount:monthly[(firstMonth+i)%12];
+    // Preserve historical sums. Only projected months receive the configured
+    // annual decline, on each anniversary of the commissioning month.
+    const gain=row?.closed?raw:raw*(1-c.fade/100)**Math.floor(i/12);
+    if(!Number.isFinite(gain))throw Error('Incomplete payback series');
+    flows.push(gain);
+    points.push(points.at(-1)+gain);
+    if(months===null&&points.at(-1)>=0)months=i+1;
+  }
+  return {points,flows,months};
+}
+
+function recoverySummary(byYear,period,selected,scope,cost){
+  const {first,month,profile}=period;
+  const history=[];
+  for(let y=first;y<profile;y++)history.push(...byYear.get(y).rows.slice(y===first?month:0));
+  const normal=byYear.get(profile).rows;
+  if(normal.length!==12||[...history,...normal].some(v=>!v||v.partial&&v!==history[0]))throw Error('Incomplete operating year');
+  const calendar=byYear.get(selected).rows.filter(Boolean);
+  const closed=history.filter(v=>v.closed);
+  const elapsed=calendar.filter(v=>v.closed);
+  function scenario(key){
+    const value=v=>benefit(v,key,scope);
+    const monthly=normal.map(value);
+    const prefix=history.map(v=>({amount:value(v),closed:v.closed}));
+    return {
+      calendar:sum(calendar,value),elapsed:sum(elapsed,value),since:sum(closed,value),
+      annual:sum(monthly),series:cost>0?paybackSeries(cost,monthly,month,prefix):null
+    };
+  }
+  return {calendar,closed,elapsed,left:scenario('current'),right:scenario('best')};
+}
+
+function sim(m, s = modelChoice(m).s, sellMorning=modelChoice(m).sell, start=null, firstDay=0) {
   const opening=s===1?0:Math.min(usableFor(),cl(start??openingSoc(m)));
   const source=loadSource(m),usage={meter:0,history:0,fallback:0};
   let r = data.rates[m],
     soc = opening,
     groups = c.groups.map(() => 0),
     detail = [],
-    norm = data.targets[m],
-    count = days(m);
-  let ds = arr(count, d => {
+    count = days(m)-firstDay,
+    norm = data.targets[m]*(count/days(m));
+  let ds = arr(count, index => {
+    const d=index+firstDay;
     const key=iso(m,d), input=solar(m,d), rows=[],measured=meterHours(key);
     const seen=new Set();
     input.forEach(({pv,ref,g,minute},quarter)=>{
@@ -1171,7 +1241,7 @@ const helpText=[
 'Годовой баланс показывает ожидаемые выплаты за экспорт за вычетом покупки и штрафов. Сценарии ниже меняют только будущую выработку. Проценты показывают изменение солнечной энергии, а не вероятность прогноза.|Annual balance is estimated export payments less grid purchases and penalties. Scenarios change future generation only. Percentages are changes in solar energy, not probabilities.|המאזן השנתי הוא הכנסה מיצוא פחות רכישות וקנסות. התרחישים משנים רק ייצור עתידי. האחוזים מציינים שינוי באנרגיית השמש ולא הסתברות.',
 'Выплата за экспорт состоит из базовой суммы и доплаты Urban. Из неё вычитаются покупки по двум тарифам и штраф. Итог по счётчикам не включает экономию на собственном потреблении, стоимость оборудования и износ батареи.|Grid settlement includes base sales plus the Urban bonus less purchases at both rates and penalties. It excludes avoided purchases, equipment costs and battery wear.|המאזן כולל מכירה בסיסית ותוספת Urban פחות קניות בשני התעריפים וקנסות. חיסכון מצריכה עצמית, ציוד ובלאי סוללה אינם כלולים.',
 'Заряд показывает, сколько энергии поступило в батарею, разряд — сколько она отдала. Эквивалентные циклы равны суммарному разряду, делённому на номинальную ёмкость. Стоимость износа — оценка в шекелях, а не процент потери ёмкости.|Charge is energy entering the battery. Discharge is energy delivered. Equivalent cycles equal discharge divided by rated capacity. Wear is an estimated cost in shekels, not measured capacity loss.|טעינה היא האנרגיה שנכנסה לסוללה ופריקה היא האנרגיה שסיפקה. מחזורים שקולים הם הפריקה חלקי הקיבולת הנקובה. הבלאי הוא אומדן כספי ולא אחוז אובדן קיבולת.',
-'График начинается с суммы вложений со знаком минус. Когда линия достигает нуля, вложения окупились. На вкладке батареи учитывается дополнительная выгода по сравнению с той же станцией без батареи.|The graph starts at the negative initial investment. Reaching zero means the cost has been recovered. Battery benefit compares the same plant with and without storage.|הגרף מתחיל בעלות ההשקעה בסימן שלילי. הגעה לאפס מסמנת החזר השקעה. תועלת הסוללה מחושבת מול אותה מערכת ללא אגירה.',
+'Срок считаем с даты запуска до первого месяца, когда накопленная выгода покрывает вложения. Выбор года меняет детализацию. Время до запуска исключено. Полный будущий год повторяется по месяцам с заданным снижением. Без батареи — база для сравнения.|Payback runs from commissioning to the first month when cumulative benefit covers the investment. Picking a year changes the breakdown. Only operating dates count. A full future year repeats by month with the configured decline. Without storage is the benchmark.|ההחזר נספר מההפעלה עד לחודש הראשון שבו התועלת המצטברת מכסה את ההשקעה. בחירת השנה משנה את הפירוט. רק ימי פעילות נספרים. פרופיל של שנה עתידית מלאה חוזר לפי חודשים עם הירידה שהוגדרה. התרחיש ללא סוללה משמש להשוואה.',
 'Сравниваются способы распределения энергии между домом, сетью и батареей. «Сохранено от ограничения» показывает, сколько кВт·ч батарея приняла сверх доступного экспорта. Итог учитывает также стоимость износа при разряде.|Compare how electricity is shared between the home, grid and battery. Captured surplus is energy stored beyond available export capacity. The result includes estimated wear from discharge.|השוואת חלוקת החשמל בין הבית, הרשת והסוללה. עודפים שנוצלו הם האנרגיה שנאגרה מעבר למגבלת היצוא. התוצאה כוללת עלות בלאי בפריקה.',
 'Здесь показаны параметры выбранного месяца. Тарифы указаны за один кВт·ч. Мощность заряда и разряда измеряется в кВт, а запас энергии в батарее — в кВт·ч. Изменения вносятся через настройки интеграции.|These settings apply to the selected month. Prices are per kWh. Charging and discharge power are in kW, stored energy in kWh. Edit values in integration options.|כאן מוצגים ערכי החודש שנבחר. המחירים לקוט״ש. הספקי טעינה ופריקה בקילוואט ואנרגיה אגורה בקוט״ש. לעדכון פתחו את הגדרות האינטגרציה.',
 'Выберите компанию и даты её счёта. Для продажи Urban ограничен долей норматива за выбранные дни каждого месяца. Для покупки учитывается только импорт из сети.|Choose the company and its billing dates. Urban is capped by the prorated monthly target for exports. Supplier comparisons use grid imports only.|בחרו חברה ותאריכי חשבון. תוספת Urban מוגבלת ליעד היחסי בכל חודש. חשבון הספק כולל רק רכישה מהרשת.',
@@ -1214,6 +1284,37 @@ const yesterday=new Date(Date.parse(data.today)-86400000).toISOString().slice(0,
 const endDate=Y<+data.today.slice(0,4)?Y+'-12-31':yesterday;
 let invoice={from:[launch,endDate.slice(0,8)+'01'].sort().at(-1),to:endDate,paid:'',meter:''};
 let pendingDelete=-1,port,waitingYear,savedBills=[],saveNotice='';
+let pendingRecovery=null,failedRecovery=null;
+function storeRecovery(y,report){
+  try{
+    if(report?.year!==y||report.today!==data.today||report.reserve_source==='unavailable'||
+       report.rates?.length!==12||report.targets?.length!==12)throw Error('Unusable payback report');
+    const prior=recoveryYears.get(y-1)?.closing;
+    const summary=summarizeYear({...data,...report},prior);
+    if(!Number.isFinite(summary.closing)||summary.rows.some(v=>v&&
+       ![v.current.net,v.best.net,v.no.net].every(Number.isFinite)))throw Error('Invalid cash flow');
+    recoveryYears.set(y,summary);
+  }catch{failedRecovery=y;}
+}
+function loadRecovery(period){
+  if(failedRecovery||pendingRecovery)return false;
+  // Fetch in order so January inherits the previous modeled December SOC.
+  for(let y=period.first;y<=period.profile;y++){
+    if(recoveryYears.has(y))continue;
+    if(y===Y){
+      storeRecovery(y,data);
+      if(failedRecovery)return false;
+    }else{
+      if(y>2100){failedRecovery=y;return false;}
+      if(port){
+        pendingRecovery=y;
+        port.postMessage({paybackYear:y});
+      }
+      return false;
+    }
+  }
+  return true;
+}
 const numericBill=x=>typeof x==='string'&&(x===''||/^-?\d{1,12}([.,]\d{1,6})?$/.test(x));
 const supplierKeys=['imported','discounted','charge','fixed'];
 const isSupplier=b=>b.kind==='supplier';
@@ -1234,6 +1335,15 @@ window.addEventListener('message',event=>{
   if(event.source!==parent||event.data!=='syf-bills'||!event.ports[0]||port)return;
   port=event.ports[0];
   port.onmessage=({data:msg})=>{
+    if(msg.paybackYear&&msg.paybackYear===pendingRecovery){
+      pendingRecovery=null;
+      const period=recoveryPeriod(launch,data.today);
+      if(msg.paybackYear===period.first||recoveryYears.has(msg.paybackYear-1)){
+        storeRecovery(msg.paybackYear,msg.report);
+      }
+      if(P===6&&(failedRecovery||loadRecovery(period)))render();
+      return;
+    }
     if(msg.year){
       waitingYear=null;
       if(msg.report)years[msg.year]=msg.report;
@@ -1244,6 +1354,7 @@ window.addEventListener('message',event=>{
     if(P===9){$('#history').innerHTML=historyView();calculateBill();}
   };
   port.postMessage({read:true});
+  if(P===6)render();
 });
 function historyView(){
   return (saveNotice?note(saveNotice):'')+savedBills.map((b,i)=>isSupplier(b)!==isSupplier(invoice)?'':'<div class="tools">'+
@@ -1796,7 +1907,7 @@ function render() {
     (child==null?icon(19,17):'')+t(names[jump])+(child!=null?icon(18,17):'')+'</button>':'';
   const fullMonths=arr(12,i=>new Date(Y,i,1).toLocaleString(['ru','en','he'][L],{month:'long'}));
   let head='<header><div class=context>'+
-    ([9,3].includes(P)?'':sel(fullMonths,M,'M=+this.value;D=0;render()'))+
+    ([9,3,6].includes(P)?'':sel(fullMonths,M,'M=+this.value;D=0;render()'))+
     '<small><bdi>'+N(sum(c.groups,g=>g[3]),2)+' kWp</bdi> · <bdi>'+data.today+'</bdi></small></div>'+
     '<div class=report-controls>'+link+'<details class=report-help><summary aria-label="'+t('Справка|Help|עזרה')+'">'+icon(20)+
     '</summary><p>'+t(helpText[P])+(P===0?' '+t(helpText[2]):'')+'</p></details></div></header>';
@@ -1933,38 +2044,79 @@ function render() {
       headers=['Показатель|Metric|מדד',currentLabel,bestLabel,diffLabel];
     const explain=note('Для полных закрытых месяцев используем почасовые счётчики импорта, экспорта, заряда и разряда. Звёздочка означает оценку нагрузки без полного счётчика PV. Остальные месяцы моделируются по выбранной стратегии. Лучшую стратегию выбираем для каждого месяца по результату после износа. Это ретроспективная оценка, без управления инвертором.|Closed months require complete hourly import, export, charge and discharge. An asterisk indicates estimated load without complete PV readings. Other months use the selected strategy. The best tested strategy is selected monthly after wear. This retrospective estimate does not control the inverter.|בחודשים סגורים נדרשות מדידות שעתיות מלאות של יבוא, יצוא, טעינה ופריקה. כוכבית מציינת עומס מוערך בהיעדר מדידות ייצור מלאות. שאר החודשים מדומים לפי הבחירה. התרחיש המוביל נבחר בכל חודש לאחר בלאי. אין שליטה בממיר.');
     if(P===6){
-      const results=arr(12,compareMonth);
-      const coverage=results.filter(v=>v.measured).length;
-      const costs=[c.cost,c.bat,c.cost-c.bat],cost=costs[S];
+      const period=recoveryPeriod(launch,data.today);
+      const configured=validDate(c.commissioned);
+      const cost=[c.cost,c.bat,c.cost-c.bat][S];
       const choices=['Вся станция|Whole plant|כל המערכת','Батарея|Battery|סוללה','Без батареи|Without battery|ללא סוללה'];
-      const monthly=(v,k)=>[v[k].net,v[k].net-v.no.net,v.no.net][S];
-      const a=results.map(v=>monthly(v,'current')),b=results.map(v=>monthly(v,'best'));
-      const first=+launch.slice(5,7)-1;
-      const left=paybackSeries(cost,a,first),right=paybackSeries(cost,b,first);
-      const years=arr(11,i=>i),line=x=>x.points.filter((_,i)=>i%12===0);
-      const duration=n=>n===null?t('Более 10 лет|Over 10 years|מעל 10 שנים'):n+' '+t('мес.|mo|חודשים');
-      const timing=left.months&&right.months?duration(left.months-right.months):
-        left.months===null&&right.months?'≥ '+duration(121-right.months):'—';
-      const title=t('Окупаемость|Payback|החזר השקעה');
-      const rows=[comparison('Выгода за год, ₪|Annual benefit, ₪|תועלת שנתית, ₪',sum(a),sum(b))];
-      if(S!==2)rows.push(comparison(t(savedLabel)+', '+u(),sum(results,x=>x.current.rescued),sum(results,x=>x.best.rescued),v=>N(v,1)));
-      if(cost&&c.commissioned){
-        rows.push([title,duration(left.months),duration(right.months),timing],
-          comparison('Через 10 лет, ₪|10-year net, ₪|נטו ל־10 שנים, ₪',left.points.at(-1),right.points.at(-1)));
+      const scope='<div class=tools style="margin:14px 0">'+choices.map((x,i)=>btn(x,'S='+i+';render()',S===i)).join('')+'</div>';
+      const before='До запуска станции|Before commissioning|לפני הפעלת המערכת';
+      const pending='Загружаем данные за год|Loading year|טוען נתונים לשנת';
+      const fail='Нет данных за год. Окупаемость не рассчитана.|Year unavailable. Payback cannot be calculated.|נתוני השנה חסרים. לא ניתן לחשב החזר השקעה.';
+      const setup='Укажите дату запуска и затраты в настройках интеграции.|Enter commissioning date and costs in integration options.|הזינו תאריך הפעלה ועלויות בהגדרות.';
+      const title=S===2?'Расчёт без батареи|Without storage|חישוב ללא סוללה':'Сравнение стратегий|Strategy comparison|השוואת תרחישים';
+      if(data.reserve_source==='unavailable')body=reserveMissing();
+      else if(configured&&Y<period.first)body=note(before);
+      else if(configured&&!loadRecovery(period)){
+        body=panel(title,scope+(failedRecovery?note(t(fail)+' · '+failedRecovery)+
+          btn('Повторить|Retry|ניסיון נוסף','failedRecovery=null;render()'):
+          note(t(pending)+' · '+(pendingRecovery??period.first))));
+      }else{
+        const results=configured?recoveryYears.get(Y).rows:arr(12,compareMonth);
+        const active=results.filter(Boolean),past=active.filter(v=>v.closed);
+        const coverage=rows=>rows.length?rows.filter(v=>v.measured).length+' / '+rows.length:'—';
+        const value=(v,key)=>benefit(v,key,S);
+        const forecast=configured?recoverySummary(recoveryYears,period,Y,S,cost):null;
+        const a=forecast?.left,b=forecast?.right;
+        const rows=[];
+        const through=months=>'<bdi>'+months.at(-1).from.slice(0,7)+'</bdi>';
+        const samePeriod=forecast&&past.length===forecast.closed.length&&Y===period.first;
+        if(forecast){
+          const closed=forecast.closed;
+          if(closed.length)rows.push(comparison(t('С запуска по|Since launch through|מההפעלה עד')+' '+through(closed),a.since,b.since));
+          if(past.length&&!samePeriod&&past.length<active.length)rows.push(comparison(t('С начала года по|Year to date through|מתחילת השנה עד')+' '+through(past),a.elapsed,b.elapsed));
+        }
+        const yearLabel=t('Итог за|Total for|סך הכול לשנת')+' '+Y+' ('+active.length+'/12)';
+        if(!forecast||Y!==period.profile){
+          rows.push(comparison(yearLabel,a?.calendar??sum(active,v=>value(v,'current')),b?.calendar??sum(active,v=>value(v,'best'))));
+        }
+        if(forecast){
+          rows.push(comparison(t('Прогноз полного года|Full-year forecast|תחזית לשנה מלאה')+' · '+period.profile+' (12/12)',a.annual,b.annual));
+        }
+        if(S!==2)rows.push(comparison(t(savedLabel)+' · '+Y+', '+u(),sum(active,x=>x.current.rescued),sum(active,x=>x.best.rescued),v=>N(v,1)));
+        let chart=note(setup);
+        if(a?.series&&b?.series){
+          const left=a.series,right=b.series;
+          const years=arr(11,i=>i),line=x=>x.points.filter((_,i)=>i%12===0);
+          const duration=n=>n===null?t('Более 10 лет|Over 10 years|מעל 10 שנים'):n+' '+t('мес.|mo|חודשים');
+          const when=n=>n===null?duration(n):duration(n)+' · '+new Date(Date.UTC(period.first,period.month+n-1,1)).toISOString().slice(0,7);
+          const timing=left.months&&right.months?duration(left.months-right.months):
+            right.months?'≥ '+duration(121-right.months):left.months?'≤ −'+duration(121-left.months):'—';
+          rows.unshift([t('Окупаемость с запуска|Payback from launch|החזר מההפעלה'),when(left.months),when(right.months),timing]);
+          rows.push(comparison('Через 10 лет, ₪|10-year net, ₪|נטו ל־10 שנים, ₪',left.points.at(-1),right.points.at(-1)));
+          chart=plot('Возврат инвестиций|Investment recovery|החזר השקעה',years,[
+            [S===2?choices[2]:currentLabel,line(left),0,1],...(S===2?[]:[[bestLabel,line(right),2,1]]),['0',years.map(()=>0),1,1]],'₪',11,launch);
+        }
+        const gap='Модель · пробелы|Model · meter gaps|מודל · נתונים חסרים';
+        body='<div id="paybackReport" data-year="'+Y+'" data-recovery="'+!!a?.series+'">'+panel(title,scope+
+          '<div class="investment"><span>'+t('Вложения|Investment|השקעה')+' <bdi>'+(cost>0?cash(cost):'—')+'</bdi></span>'+
+          (configured?'<span>'+t('Запуск|Commissioned|תחילת הפעלה')+' <bdi>'+launch+'</bdi></span>':'')+'</div>'+
+          table([headers[0],S===2?choices[2]:currentLabel,...(S===2?[]:['Лучшая по модели|Best modeled|מיטבי במודל',diffLabel])],S===2?rows.map(r=>r.slice(0,2)):rows)+
+          (past.length?pair(t('По счётчикам за закрытые месяцы|Metered closed months|חודשים סגורים עם מדידות')+' · '+Y,coverage(past)):'')+
+          (forecast?.closed.length&&!samePeriod?pair('По счётчикам с запуска|Metered since launch|מדידות מאז ההפעלה',coverage(forecast.closed)):'')+
+          chart)+
+          panel(t('По месяцам|Monthly breakdown|פירוט חודשי')+' · '+Y+' · ₪',
+            table([monthT,sourceLabel,S===2?choices[2]:currentLabel,...(S===2?[]:[bestLabel,diffLabel,'Выбор|Selected|בחירה'])],
+            results.map((v,i)=>{
+              if(!v)return [mn[i],t(before),'—',...(S===2?[]:['—','—','—'])];
+              const x=value(v,'current'),y=value(v,'best');
+              const origin=v.measured?source(v):t(v.closed?gap:modelLabel);
+              return [btn(mn[i],'M='+i+';go(7)'),origin+(v.partial?' · '+v.from:''),cash(x),
+                ...(S===2?[]:[cash(y),sign(y-x),policy(v.best)])];
+            })))+
+          explain+note('Суммы по дату включают закрытые месяцы. Весь открытый месяц и пропуски оценивает модель. В первом неполном месяце норматив и расходы учитываются по дням работы. Лучший режим — расчётный сценарий. Без батареи — отдельная база для оценки батареи.|Dated totals include closed months. The open month and gaps are modeled. The first partial month uses active days for the target and expenses. The best strategy is hypothetical. The no-storage case is the battery benchmark.|הסכומים עד לתאריך כוללים חודשים סגורים. החודש הפתוח ופערי מדידה מחושבים במודל. בחודש הראשון היעד וההוצאות יחסיים לימי הפעילות. התרחיש המוביל הוא אומדן. מערכת ללא סוללה משמשת בסיס להשוואה.')+
+          (forecast?note(t('После года запуска используем помесячный прогноз полного года. Снижение в год с годовщины запуска|The full-year monthly profile repeats after the transition period. Annual decline from each commissioning anniversary|הפרופיל החודשי המלא חוזר לאחר תקופת המעבר. ירידה שנתית בכל יום שנה להפעלה')+' · '+period.profile+' · '+N(c.fade,2)+'%'):'')+'</div>';
       }
-      body=panel('Сравнение стратегий|Strategy comparison|השוואת תרחישים',
-        '<div class=tools style="margin:14px 0">'+choices.map((x,i)=>btn(x,'S='+i+';render()',S===i)).join('')+'</div>'+
-        pair('Месяцы по счётчикам|Meter-based months|חודשים לפי מונים',coverage+' / 12 · '+Y)+
-        pair('Вложения|Investment|השקעה',cost?cash(cost):'—')+
-        table(headers,rows)+
-        (cost&&c.commissioned?plot('Возврат инвестиций|Investment recovery|החזר השקעה',years,[
-          [currentLabel,line(left),0,1],[bestLabel,line(right),2,1],['0',years.map(()=>0),1,1]],'₪',11,launch):
-          note('Укажите дату запуска и затраты в настройках интеграции.|Enter commissioning date and costs in integration options.|הזינו תאריך הפעלה ועלויות בהגדרות.')))+
-        panel(t('По месяцам|Monthly breakdown|פירוט חודשי')+' · '+Y+' · ₪',
-          table([monthT,sourceLabel,currentLabel,bestLabel,diffLabel,'Выбор|Selected|בחירה'],
-          results.map((v,i)=>[btn(mn[i],'M='+i+';go(7)'),source(v),cash(a[i]),cash(b[i]),sign(b[i]-a[i]),S===2?'—':policy(v.best)])))+
-        explain+note('Для батареи показана разница с той же станцией без накопителя. Годовой профиль повторяется с месяца запуска с учётом заданного снижения выгоды. Разница в сроках показывает, сколько месяцев можно сэкономить. Прочерк означает, что обе стратегии не окупились за 10 лет.|Battery benefit is relative to the same plant without storage. The annual profile repeats from commissioning with the configured decline. Payback difference is in months saved. A dash means neither pays back within 10 years.|תועלת הסוללה נמדדת מול אותה מערכת ללא אגירה. הפרופיל השנתי חוזר מחודש ההפעלה עם הירידה שהוגדרה. ההפרש מציין חודשי חיסכון. מקף מציין ששני התרחישים לא החזירו את ההשקעה בעשר שנים.');
-    } else {
+    } else if(compareMonth(M)) {
       const v=compareMonth(M),a=v.current,b=v.best;
       const energy=k=>comparison(t(k[0])+' · '+u(),a[k[1]],b[k[1]],x=>N(x,1));
       body=panel(mn[M]+' '+Y+' · '+source(v),table(headers,[
@@ -1979,7 +2131,7 @@ function render() {
   }
   if(P===7&&data.reserve_source==='unavailable')body=reserveMissing();
   else if (P === 7) {
-    const history=compareMonth(M).measured?'<details class="compare-box"><summary>'+t('Отдельное сравнение по почасовым счётчикам|Separate hourly meter comparison|השוואה נפרדת לפי מונים שעתיים')+'</summary>'+body+'</details>':'';
+    const history=compareMonth(M)?.measured?'<details class="compare-box"><summary>'+t('Отдельное сравнение по почасовым счётчикам|Separate hourly meter comparison|השוואה נפרדת לפי מונים שעתיים')+'</summary>'+body+'</details>':'';
     const daily=dailyPlan(M);
     const fold=!!daily;
     const monthly=iso(M,days(M)-1)<launch?note('До запуска станции|Before commissioning|לפני הפעלת המערכת'):recommendation(M,mn[M])+(modelChoice(M).sell?morningComparison(o,mn[M]):'')+history+
@@ -2043,7 +2195,7 @@ function render() {
       '<p id="batteryGaps">'+gaps.length+' · '+gaps.map(d=>d.day.slice(-2)).join(', ')+'</p>'+body;
     body+=wearInfo();
   }
-  if(data.reserve_source==='unavailable'&&P!==7&&P!==9)body=reserveMissing()+body;
+  if(data.reserve_source==='unavailable'&&![6,7,9].includes(P))body=reserveMissing()+body;
   if([0,7,8].includes(P))body=semNote()+body;
   if([0,3,4,6,7,8].includes(P)){
     const period=([3,6].includes(P)?all.flatMap(m=>m.ds):ds).filter(d=>d.elapsed).map(d=>data.grid[d.day]);

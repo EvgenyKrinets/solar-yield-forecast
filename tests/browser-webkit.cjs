@@ -238,6 +238,15 @@ async function balance({ page, panel }, lang) {
   for (const index of [9, 1, 3, 4, 5, 6, 7, 8, 0]) {
     const expected = await visit(panel, index);
     if (index === 9) assert.equal(expected, labels.bill);
+    if (index === 6) {
+      const report = frame.locator('#paybackReport');
+      await report.waitFor({ timeout: 25000 });
+      const text = await report.innerText();
+      assert.match(text, /2027/);
+      assert.match(text, /4\/12/);
+      assert.match(text, {ru: /До запуска станции/, en: /Before commissioning/, he: /לפני הפעלת המערכת/}[lang]);
+      await fits(html);
+    }
     if (index === 7) {
       // The legacy report has neither a daily_plan nor a reserve setting.
       // Switch back from the September drill-down to the report's active month.

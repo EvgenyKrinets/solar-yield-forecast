@@ -204,7 +204,7 @@ test('hourly deviations keep the two cohorts separate and omit incomplete hours'
 });
 
 // Run the very same frontend functions used inside the admin iframe.
-function balanceModel(year=2026){
+function balanceModel(year=2026,commissioned=null){
  const script=fs.readFileSync('custom_components/solar_yield_forecast/frontend/balance.html','utf8').split('<script>')[1];
  const src=script.split('const card =')[0]+script.slice(script.indexOf('function monthData('),script.indexOf('const helpText='));
  const fixture={
@@ -214,7 +214,8 @@ function balanceModel(year=2026){
    rates:Array(12).fill({price:.48,bonus:.06,fine:.1,day:.64,night:.53,start:23,end:7,week0:true,week1:true,week2:true,week3:true,week4:true}),
    options:{load:38,capacity:40,peak_dc:2,noon_load:2,eff:90,limit:10,usable:36,inverter:25,cap:15,wear:.06,annual:0,fade:0}
  };
- return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,household,solar,solarGeometry,energyCurve,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,monthData,physicalSlot,clockLabels,measuredHours,planMorning,configureMorning,scheduledStep,rankModes,semAdvice,selectRecommended,modelChoice,modelChoices,morningSchedule,openingSoc,usableFor,socFraction,inventoryRate,invalidateFrom,meterHours,modelLoad,loadSource,setMonth:m=>M=m})',{fixture},{timeout:2000});
+ fixture.options.commissioned=commissioned;
+ return vm.runInNewContext(src.replace('/*BALANCE_DATA*/null','fixture')+';({rate,dispatch,compareMonth,sim,paybackSeries,recoveryPeriod,recoverySummary,summarizeYear,benefit,household,solar,solarGeometry,energyCurve,data,c,monthlyCache,selectSurplus,monthPeaks,invoicePeriod,monthData,physicalSlot,clockLabels,measuredHours,planMorning,configureMorning,scheduledStep,rankModes,semAdvice,selectRecommended,modelChoice,modelChoices,morningSchedule,openingSoc,usableFor,socFraction,inventoryRate,invalidateFrom,meterHours,modelLoad,loadSource,setMonth:m=>M=m})',{fixture},{timeout:2000});
 }
 test('DC surplus charges storage above AC cap, with full and power-limited cases',()=>{
  const {dispatch,c}=balanceModel();
@@ -268,6 +269,110 @@ test('payback uses the actual commissioning month and does not fabricate a cross
  assert.equal(paybackSeries(100,values,8).months,1);
  assert.equal(paybackSeries(100,values,9).months,12);
  assert.equal(paybackSeries(2000,values,8).months,null);
+});
+
+test('partial first year uses the operating prefix once and the same next year from either tab',()=>{
+ const {recoverySummary,recoveryPeriod,c}=balanceModel(2026,'2026-09-01');
+ const period=recoveryPeriod('2026-09-01','2026-12-31');
+ const rows=(year,amounts)=>({rows:amounts.map((n,i)=>n===null?null:{
+   current:{net:n},best:{net:n+5},no:{net:n-20},closed:year===2026&&i<11,
+ })});
+ const first=rows(2026,[...Array(8).fill(null),100,200,300,400]);
+ const full=rows(2027,Array.from({length:12},(_,i)=>100+i*10));
+ const source=new Map([[2026,first],[2027,full]]);
+ const summary=(y,scope=0)=>recoverySummary(source,period,y,scope,1200);
+ c.fade=10;
+ const a=summary(2026),b=summary(2027);
+ assert.equal(a.calendar.length,4);
+ assert.equal(a.left.since,600);
+ assert.equal(a.left.elapsed,600);
+ assert.equal(b.elapsed.length,0);
+ assert.equal(a.left.calendar,1000);
+ assert.equal(a.left.annual,1860);
+ assert.equal(b.left.calendar,1860);
+ assert.equal(a.right.annual,1920);
+ assert.equal(a.left.series.months,6);
+ assert.deepEqual(a.left.series,b.left.series);
+ assert.deepEqual(Array.from(a.left.series.flows.slice(0,13)),[100,200,300,400,100,110,120,130,140,150,160,170,162]);
+ assert.equal(a.left.series.points[5],-100);
+ assert.equal(a.left.series.points[6],10);
+ assert.equal(summary(2026,1).left.annual,240);
+ assert.equal(summary(2026,1).right.annual,300);
+ assert.equal(summary(2026,2).left.annual,1620);
+ assert.deepEqual(summary(2026,2).left,summary(2026,2).right);
+ assert.equal(recoverySummary(source,period,2026,0,0).left.series,null);
+ assert.throws(()=>recoverySummary(new Map([[2026,first],[2027,rows(2027,[9])]]),period,2026,0,1));
+});
+
+test('launch day clips meter hours, quota and expenses, including the December boundary',()=>{
+ const {data,c,compareMonth,monthlyCache}=balanceModel(2025,'2025-12-31');
+ c.annual=365;
+ data.targets[11]=310;
+ data.grid['2025-12-30']={hours:24,flows:Array(24).fill([0,1000,0,0,0,1000])};
+ data.grid['2025-12-31']={hours:24,flows:Array.from({length:24},(_,h)=>[h,1,0,0,0,1])};
+ assert.equal(compareMonth(10),null);
+ const last=compareMonth(11);
+ assert.ok(last.measured&&last.partial&&last.closed);
+ assert.equal(last.from,'2025-12-31');
+ assert.equal(last.current.exp,24);
+ assert.equal(last.current.regular,10);
+ assert.ok(Math.abs(last.current.net-(24*.48+10*.06-1))<1e-9);
+ assert.ok(![-1,1].includes(last.best.s));
+ data.grid['2025-12-31'].flows[5][3]=null;
+ monthlyCache.clear();
+ const gap=compareMonth(11);
+ assert.ok(!gap.measured&&gap.closed);
+ assert.equal(gap.current.usage.fallback,4);
+ assert.equal(gap.current.usage.meter,23*4);
+});
+
+test('partial modeled launch excludes prelaunch energy and cannot choose the storage-free benchmark',()=>{
+ const {compareMonth,data,c}=balanceModel(2026,'2026-12-16');
+ c.annual=365;
+ c.wear=100;
+ data.pv['2026-12-04']=99999;
+ const result=compareMonth(11);
+ assert.equal(result.current.usage.fallback,16*96);
+ assert.equal(result.current.opening,0);
+ assert.ok(!result.measured&&!result.closed&&result.partial);
+ assert.ok(![-1,1].includes(result.best.s));
+ assert.ok(Math.abs(result.current.gain-(result.current.baseline-result.current.buy+
+   result.current.sale-result.current.fine-16))<1e-7);
+ assert.equal(result.best.net,Math.max(...result.choices.filter(x=>x.s!==1).map(x=>x.net)));
+});
+
+test('annual simulation isolates SOC, tariffs and caches when crossing into a new calendar year',()=>{
+ const {summarizeYear,data,compareMonth,modelChoices}=balanceModel(2026,'2026-12-01');
+ const initial=compareMonth(11);
+ modelChoices.set(0,{s:6,sell:false});
+ const target={...data,year:2027,rates:data.rates.map((r,i)=>({...r,price:i===0?1:.2}))};
+ const {rows}=summarizeYear(target,18);
+ assert.equal(rows.length,12);
+ assert.equal(rows[0].current.opening,10);
+ assert.equal(rows[0].current.s,0);
+ assert.equal(rows[0].current.basePay,rows[0].current.exp);
+ assert.equal(rows[1].current.basePay,rows[1].current.exp*.2);
+ assert.equal(rows[1].current.opening,rows[0].current.soc);
+ assert.equal(compareMonth(11),initial);
+ assert.equal(data.year,2026);
+ assert.equal(modelChoices.get(0).s,6);
+});
+
+test('negative years, full January launch, year end, no history and anniversary decline',()=>{
+ const {paybackSeries,recoveryPeriod,c}=balanceModel();
+ assert.equal(recoveryPeriod('2027-01-01','2026-12-31').profile,2027);
+ assert.equal(recoveryPeriod('2027-01-02','2026-12-31').profile,2028);
+ assert.equal(recoveryPeriod('2026-12-31','2026-12-31').month,11);
+ assert.equal(paybackSeries(500,Array(12).fill(-10),0).months,null);
+ assert.equal(paybackSeries(500,Array(12).fill(0),0).months,null);
+ assert.equal(paybackSeries(500,Array(12).fill(25),0).months,20);
+ assert.throws(()=>paybackSeries(500,[1],0));
+ c.fade=50;
+ const prefix=Array.from({length:14},()=>({amount:10,closed:true}));
+ const s=paybackSeries(145,Array(12).fill(10),0,prefix);
+ assert.equal(s.points[14],-5);
+ assert.equal(s.months,15);
+ assert.equal(s.flows[24],2.5);
 });
 
 test('surplus mode switches only the simulation and restores the same baseline',()=>{
