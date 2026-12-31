@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from math import isfinite
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 def normalized_locations(payload):
@@ -9,26 +10,36 @@ def normalized_locations(payload):
     if not isinstance(payload, dict):
         return []
     results = []
-    for index, item in enumerate((payload or {}).get("results") or []):
+    seen = set()
+    items = payload.get("results")
+    for item in items if isinstance(items, list) else []:
         try:
             latitude = float(item["latitude"])
             longitude = float(item["longitude"])
-            name = str(item["name"]).strip()
+            if not isinstance(item["name"], str) or not isinstance(item["timezone"], str):
+                continue
+            name = item["name"].strip()
             timezone = str(item["timezone"]).strip()
             country_code = str(item["country_code"]).strip().upper()
-        except (KeyError, TypeError, ValueError):
+            ZoneInfo(timezone)
+            city_id = str(item["id"])
+        except (KeyError, TypeError, ValueError, OverflowError, ZoneInfoNotFoundError):
             continue
         if (
-            not name
+            not city_id.isascii() or not city_id.isdecimal() or int(city_id) <= 0
+            or not name
             or not timezone
-            or len(country_code) != 2
+            or len(country_code) != 2 or not country_code.isascii() or not country_code.isalpha()
             or not isfinite(latitude)
             or not isfinite(longitude)
             or not -90 <= latitude <= 90
             or not -180 <= longitude <= 180
         ):
             continue
-        key = str(item.get("id") or f"result-{index}")
+        key = city_id
+        if (country_code, key) in seen:
+            continue
+        seen.add((country_code, key))
         results.append({
             "key": key,
             "name": name,

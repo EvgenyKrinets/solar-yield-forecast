@@ -67,7 +67,7 @@
       },
       "place": {
         "title": "Choose country",
-        "description": "Type a country name and choose a match. Confirm to open the searchable city picker. The first use downloads the GeoNames city catalogue.",
+        "description": "Search by country code or name in English, Russian or Hebrew. Select a country to load its cities.",
         "data": {
           "country": "Country"
         },
@@ -99,7 +99,7 @@
       },
       "city_picker": {
         "title": "Choose city",
-        "description": "Type a city name to filter matches immediately. Each result includes coordinates and time zone. For small places outside the catalogue, type the full name and confirm to search. City coordinates refer to its centre; use manual mode for an exact roof position.\n\n{catalog_status}",
+        "description": "Search in English, Russian or Hebrew. For places outside the list, enter the full name and confirm the search. Check coordinates before saving.\n\n{catalog_status}",
         "data": {
           "city": "City — start typing",
           "search_again": "Change country"
@@ -118,7 +118,8 @@
       "location_not_found": "No matching location was found in the selected country. Check the spelling or use manual coordinates.",
       "geocoding_unavailable": "The location search service is temporarily unavailable. Try again or use manual coordinates.",
       "city_not_found": "No matching city. Check name and country.",
-      "city_search_failed": "Search unavailable. Retry or use manual coordinates."
+      "city_search_failed": "Search unavailable. Retry or use manual coordinates.",
+      "invalid_country": "Select a country from the list."
     }
   },
   "options": {
@@ -177,7 +178,7 @@
       },
       "place": {
         "title": "Choose country",
-        "description": "Type a country name and choose a match. Confirm to open the searchable city picker. The first use downloads the GeoNames city catalogue.",
+        "description": "Search by country code or name in English, Russian or Hebrew. Select a country to load its cities.",
         "data": {
           "country": "Country"
         },
@@ -209,7 +210,7 @@
       },
       "city_picker": {
         "title": "Choose city",
-        "description": "Type a city name to filter matches immediately. Each result includes coordinates and time zone. For small places outside the catalogue, type the full name and confirm to search. City coordinates refer to its centre; use manual mode for an exact roof position.\n\n{catalog_status}",
+        "description": "Search in English, Russian or Hebrew. For places outside the list, enter the full name and confirm the search. Check coordinates before saving.\n\n{catalog_status}",
         "data": {
           "city": "City — start typing",
           "search_again": "Change country"
@@ -221,7 +222,7 @@
       },
       "site": {
         "title": "Site and sensors",
-        "description": "Home Assistant home: **{home_name}** · {latitude}, {longitude} · {time_zone}. Use home, search another city, or enter coordinates manually.",
+        "description": "Saved location · **{saved_location}**\n\nTo change it, search for a city or enter coordinates.\n\nHome Assistant · {home_name} · {latitude}, {longitude} · {time_zone}",
         "data": {
           "daily_sensor": "Daily PV yield sensor",
           "dc_power_sensor": "Current PV power sensor",
@@ -450,7 +451,8 @@
       "tariff_mode_conflict": "Clear Save prices only to save or copy a schedule.",
       "invalid_optimizer_limits": "Enter a reserve from 0 to 100% and a monthly threshold from ₪0 to ₪10,000.",
       "invalid_soc_sensor": "Choose a battery charge sensor with a % unit, or leave this field blank.",
-      "invalid_reserve_sensor": "Select a number, sensor or input_number reserve entity with a % unit, or clear the field."
+      "invalid_reserve_sensor": "Select a number, sensor or input_number reserve entity with a % unit, or clear the field.",
+      "invalid_country": "Select a country from the list."
     },
     "abort": {
       "watch_unavailable": "Enable monitoring on a loaded installation first.",
@@ -537,7 +539,8 @@
       "options": {
         "home": "Home Assistant home",
         "city": "Search country and city",
-        "manual": "Manual coordinates"
+        "manual": "Manual coordinates",
+        "keep": "Keep saved location"
       }
     }
   }

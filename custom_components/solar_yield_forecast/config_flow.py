@@ -15,6 +15,8 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .geocoding import normalized_locations, location_label
 from .const import API_GEOCODING
+from .place_names import (country_id, country_name, country_options, display_place,
+                          language, normalized, same_place, saved_place)
 from .balance import METERS, MODEL, rates_at, settings
 from .city_catalog import async_city_catalog
 from .tariff import minutes, save_rates, sem_schedule
@@ -54,11 +56,14 @@ def _number(minimum, maximum, step=1, unit=None):
 
 def _location_schema(values):
     """Choose HA's configured home location or the explicit manual fallback."""
+    saved = all(values.get(k) is not None for k in (CONF_LATITUDE, CONF_LONGITUDE))
+    methods = ['home', 'city', 'manual']
+    if saved:
+        methods.insert(0, 'keep')
     return vol.Schema({
-        vol.Required('location_method', default=values.get('location_method',
-            'manual' if values.get(CONF_MANUAL_COORDINATES) else 'home')):
+        vol.Required('location_method', default='keep' if saved else 'home'):
             selector.SelectSelector(selector.SelectSelectorConfig(
-                options=['home', 'city', 'manual'], translation_key='location_method',
+                options=methods, translation_key='location_method',
                 mode=selector.SelectSelectorMode.DROPDOWN)),
         vol.Required("daily_sensor", default=values.get("daily_sensor", DEFAULT_DAILY_SENSOR)):
             selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
@@ -163,89 +168,181 @@ def _summary_placeholders(groups):
 class CityLocationFlow:
     """Shared country + city search for installation and options, never country centroids."""
 
-    async def async_step_place(self, user_input=None):
-        errors = {}
-        if user_input is not None:
-            self._place_query = user_input
-            if 'city_query' not in user_input:
-                self._catalog_error = False
-                try:
-                    catalog = await async_city_catalog(self.hass)
-                    self._catalog_places = {p['key']:p for p in catalog.get(user_input['country'].upper(),[])}
-                except (ClientError, asyncio.TimeoutError, ValueError, BadZipFile, KeyError, UnicodeError):
-                    self._catalog_places = {}
-                    self._catalog_error = True
-                return await self.async_step_city_picker()
-            try:
-                params = {'name':user_input['city_query'].strip(), 'count':100,
-                          'countryCode':user_input['country'].upper(),
-                          'language':str(getattr(self.hass.config,'language','en') or 'en').split('-')[0]}
-                async with async_get_clientsession(self.hass).get(
-                    API_GEOCODING, params=params, timeout=ClientTimeout(total=20)
-                ) as response:
-                    response.raise_for_status()
-                    payload = await response.json()
-                self._places = {p['key']:p for p in normalized_locations(payload)
-                                if p['country_code']==params['countryCode']}
-                if self._places:
-                    return await self.async_step_city_result()
-                errors['base'] = 'city_not_found'
-            except (ClientError, asyncio.TimeoutError, ValueError):
-                errors['base'] = 'city_search_failed'
-        previous = getattr(self, '_place_query', {})
-        return self.async_show_form(step_id='place', errors=errors, data_schema=vol.Schema({
-            vol.Required('country', default=previous.get('country', '')):selector.CountrySelector(),
+    def _language(self):
+        context = getattr(self, "context", {}) or {}
+        lang = context.get("language") or getattr(self.hass.config, "language", "en")
+        return str(lang or "en").lower().replace("_", "-").split("-")[0]
+
+    def _saved_summary(self):
+        current = self._current
+        code = country_id(current.get("country_code") or current.get("country"))
+        parts = [country_name(code, self._language()) if code else "", current.get(CONF_SITE_NAME)]
+        if current.get(CONF_LATITUDE) is not None and current.get(CONF_LONGITUDE) is not None:
+            parts.append(f"{current[CONF_LATITUDE]}, {current[CONF_LONGITUDE]}")
+        parts.append(current.get(CONF_TIME_ZONE))
+        return " · ".join(str(p) for p in parts if p) or "—"
+
+    def _place_form(self, errors=None):
+        current = getattr(self, "_current", {})
+        code = country_id(getattr(self, "_place_query", {}).get("country")
+                          or current.get("country_code") or current.get("country"))
+        options = country_options(self._language())
+        label = next((o["value"] for o in options if o["value"].split(" · ")[1] == code), None)
+        if label:
+            options.sort(key=lambda item: item["value"] != label)
+        country = vol.Required("country", default=label) if label else vol.Required("country")
+        return self.async_show_form(step_id="place", errors=errors or {}, data_schema=vol.Schema({
+            country: selector.SelectSelector(selector.SelectSelectorConfig(
+                options=options, custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN)),
         }))
 
+    async def _lookup(self, code, query, token):
+        # Open-Meteo may return zero matches for non-Latin input in an English request.
+        lang = self._language()
+        script = language(query, lang)
+        # Prefer localized results for Latin input, then try the English index.
+        search_lang = lang if script == "en" else script
+        params = {"name": query, "count": 100, "countryCode": code, "language": search_lang}
+        session = async_get_clientsession(self.hass)
+        async with session.get(API_GEOCODING, params=params, timeout=ClientTimeout(total=20)) as response:
+            response.raise_for_status()
+            payload = await response.json()
+        places = {p["key"]: p for p in normalized_locations(payload) if p["country_code"] == code}
+        if not places and script == "en" and lang != script and token == self._search_token:
+            search_lang = params["language"] = script
+            async with session.get(API_GEOCODING, params=params, timeout=ClientTimeout(total=20)) as response:
+                response.raise_for_status()
+                payload = await response.json()
+            places = {p["key"]: p for p in normalized_locations(payload) if p["country_code"] == code}
+        # Localize by stable ID. Never let a translated name override coordinates.
+        if search_lang != lang and token == self._search_token and len(places) == 1:
+            key, item = next(iter(places.items()))
+            try:
+                async with session.get(API_GEOCODING.rsplit("/", 1)[0] + "/get",
+                                       params={"id": key, "language": lang},
+                                       timeout=ClientTimeout(total=10)) as response:
+                    response.raise_for_status()
+                    matches = normalized_locations({"results": [await response.json()]})
+                for match in matches:
+                    if match["key"] == key and match["country_code"] == code:
+                        item["aliases"] = [item["name"]]
+                        item["name"] = match["name"]
+            except (ClientError, asyncio.TimeoutError, ValueError):
+                pass  # Keep the validated name from the primary search.
+        return places
+
+    async def async_step_place(self, user_input=None):
+        token = self._search_token = object()
+        self._places = {}
+        self._catalog_places = {}
+        self._catalog_choices = {}
+        if user_input is None:
+            return self._place_form()
+        code = country_id(user_input.get("country"))
+        if not code:
+            return self._place_form({"country": "invalid_country"})
+        self._place_query = {"country": code}
+        if "city_query" not in user_input:
+            failed = False
+            try:
+                catalog = await async_city_catalog(self.hass)
+                places = {p["key"]: p for p in catalog.get(code, []) if p["country_code"] == code}
+            except (ClientError, asyncio.TimeoutError, ValueError, BadZipFile, KeyError, UnicodeError):
+                failed, places = True, {}
+            if token != self._search_token:
+                return self._place_form()
+            self._catalog_error, self._catalog_places = failed, places
+            return await self.async_step_city_picker()
+
+        query = user_input["city_query"].strip()
+        if not query:
+            return self._place_form({"base": "city_not_found"})
+        try:
+            places = await self._lookup(code, query, token)
+        except (ClientError, asyncio.TimeoutError, ValueError):
+            return self._place_form({"base": "city_search_failed"} if token == self._search_token else {})
+        if token != self._search_token:
+            return self._place_form()
+        if not places:
+            return self._place_form({"base": "city_not_found"})
+        self._places = places
+        return await self.async_step_city_result()
+
     async def async_step_city_picker(self, user_input=None):
+        code = self._place_query["country"]
         if user_input is not None:
-            if user_input.get('search_again'):
+            if user_input.get("search_again"):
                 return await self.async_step_place()
-            place = (getattr(self,'_catalog_choices',{}).get(user_input['city'])
-                     or self._catalog_places.get(user_input['city']))
-            if place is not None:
-                self._places = {place['key']:place}
-                return await self.async_step_city_result({'city':place['key']})
-            # Custom values cover villages or localized spellings not included
-            # in the major-city catalogue. Never guess their coordinates.
-            return await self.async_step_place({
-                'country':self._place_query['country'],'city_query':user_input['city']})
-        options=[]
-        self._catalog_choices={}
+            value = user_input["city"]
+            place = self._catalog_choices.get(value) or self._catalog_places.get(value)
+            if place is None:
+                matches = {p["key"]: p for p in self._catalog_choices.values()
+                           if normalized(value) in {normalized(n) for n in [p["name"], *p.get("aliases", [])]}}
+                if not matches:
+                    return await self.async_step_place({"country": code, "city_query": value})
+                self._places = matches
+                return await self.async_step_city_result()
+            self._places = {place["key"]: place}
+            return await self.async_step_city_result({"city": place["key"]})
+
+        lang = self._language()
+        saved = saved_place(getattr(self, "_current", {}))
+        if saved and saved["country_code"] != code:
+            saved = None
+        places = []
         for place in self._catalog_places.values():
-            aliases=' / '.join(place.get('aliases',[]))
-            label=location_label(place)+(f' · {aliases}' if aliases else '')
-            # HA's custom-value combobox can display the raw value rather than
-            # the option label. Use a readable, unambiguous value, never an ID.
-            options.append({'value':label,'label':label})
-            self._catalog_choices[label]=place
-        return self.async_show_form(step_id='city_picker',
-            description_placeholders={'catalog_status':
-                'GeoNames unavailable — Open-Meteo name search remains available.' if self._catalog_error
-                else 'GeoNames cities15000 · CC BY 4.0 · https://www.geonames.org/'},
+            if same_place(saved, place):
+                saved["aliases"] = [place["name"], *place.get("aliases", [])]
+            else:
+                places.append(place)
+        if saved:
+            places.insert(0, saved)
+        self._catalog_choices = {}
+        default = None
+        for place in places:
+            label = display_place(place, lang)
+            if label in self._catalog_choices:
+                label += " · #" + place["key"]
+            self._catalog_choices[label] = place
+            if place is saved:
+                default = label
+        city = vol.Required("city", default=default) if default else vol.Required("city")
+        unavailable = {"ru": "GeoNames недоступен. Введите город для поиска в Open-Meteo.",
+                       "he": "GeoNames לא זמין. הקלידו עיר לחיפוש ב־Open-Meteo."}
+        status = (unavailable.get(lang, "GeoNames unavailable. Enter a city to search Open-Meteo.")
+                  if self._catalog_error else "GeoNames cities15000 · CC BY 4.0 · https://www.geonames.org/")
+        return self.async_show_form(step_id="city_picker",
+            description_placeholders={"catalog_status": status},
             data_schema=vol.Schema({
-                vol.Required('city'):selector.SelectSelector(selector.SelectSelectorConfig(
-                    options=options,custom_value=True,mode=selector.SelectSelectorMode.DROPDOWN)),
-                vol.Optional('search_again',default=False):selector.BooleanSelector(),
+                city: selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=[{"value": label, "label": label} for label in self._catalog_choices],
+                    custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN)),
+                vol.Optional("search_again", default=False): selector.BooleanSelector(),
             }))
 
     async def async_step_city_result(self, user_input=None):
         if user_input is not None:
-            if user_input.get('search_again'):
+            if user_input.get("search_again"):
                 return await self.async_step_place()
-            place = self._places.get(user_input['city'])
-            if place is None:
+            place = self._places.get(user_input["city"])
+            if not place or place["country_code"] != self._place_query["country"]:
                 return await self.async_step_place()
-            self._site.update({CONF_SITE_NAME:place['name'],
-                CONF_LATITUDE:place['latitude'], CONF_LONGITUDE:place['longitude'],
-                CONF_TIME_ZONE:place['time_zone'], 'country':place['country_code'],
-                'location_method':'city', CONF_MANUAL_COORDINATES:True})
+            self._search_token = None
+            if place.get("saved"):
+                self._site = {k: self._site[k] for k in ("daily_sensor", "dc_power_sensor")}
+                return await self.async_step_group()
+            self._site.update({CONF_SITE_NAME: place["name"],
+                CONF_LATITUDE: place["latitude"], CONF_LONGITUDE: place["longitude"],
+                CONF_TIME_ZONE: place["time_zone"], "country": place["country_code"],
+                "city_id": place["key"], "country_code": place["country_code"],
+                "location_method": "city", CONF_MANUAL_COORDINATES: True})
             return await self.async_step_city_confirm()
-        return self.async_show_form(step_id='city_result', data_schema=vol.Schema({
-            vol.Required('city'):selector.SelectSelector(selector.SelectSelectorConfig(
-                options=[{'value':p['key'],'label':location_label(p)} for p in self._places.values()],
+        return self.async_show_form(step_id="city_result", data_schema=vol.Schema({
+            vol.Required("city"): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=[{"value": p["key"], "label": display_place(p, self._language())}
+                         for p in self._places.values()],
                 mode=selector.SelectSelectorMode.DROPDOWN)),
-            vol.Optional('search_again', default=False):selector.BooleanSelector(),
+            vol.Optional("search_again", default=False): selector.BooleanSelector(),
         }))
 
     async def async_step_city_confirm(self, user_input=None):
@@ -578,6 +675,11 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
             self._existing = deepcopy(current.get(CONF_PANEL_GROUPS) or PANEL_GROUPS)
             self._groups = []
             self._index = 0
+            self._place_query = {}
+            self._search_token = None
+            if user_input.get("location_method") == "keep" and current.get(CONF_LATITUDE) is not None:
+                self._site = {k: user_input[k] for k in ("daily_sensor", "dc_power_sensor")}
+                return await self.async_step_group()
             if user_input.get('location_method') == 'city':
                 self._site = {key:user_input[key] for key in ('daily_sensor','dc_power_sensor')}
                 return await self.async_step_place()
@@ -592,7 +694,7 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="site",
             data_schema=_location_schema(current),
-            description_placeholders=_home_placeholders(self.hass),
+            description_placeholders={**_home_placeholders(self.hass), "saved_location": self._saved_summary()},
         )
 
     async def async_step_manual(self, user_input=None):
@@ -647,9 +749,14 @@ class SolarYieldOptionsFlow(CityLocationFlow, config_entries.OptionsFlow):
 
     async def async_step_summary(self, user_input=None):
         if user_input is not None:
-            return await self._save_section(
-                {**self._site, CONF_PANEL_GROUPS: self._groups}
-            )
+            changes = {**self._site, CONF_PANEL_GROUPS: self._groups}
+            if changes.get("location_method") in ("manual", "home") and any(
+                    changes.get(k) != self._current.get(k)
+                    for k in ("location_method", CONF_LATITUDE, CONF_LONGITUDE)):
+                changes.update(city_id=None, country=None, country_code=None)
+            if all(self._current.get(k) == value for k, value in changes.items()):
+                return await self.async_step_init()
+            return await self._save_section(changes)
         return self.async_show_form(
             step_id="summary",
             data_schema=vol.Schema({}),

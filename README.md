@@ -6,15 +6,17 @@
 
 ![Solar Yield Forecast](assets/solar-yield-forecast-hero.webp)
 
-## Solar Yield Forecast 1.22.1
+## Solar Yield Forecast 1.23.0
 
 [Что нового · Release notes · מה חדש](RELEASE_NOTES.md)
 
 ### Русский
 
+Solar проверяет Open-Meteo раз в час независимо от показаний счётчиков. Проверка источника, получение полного набора, изменение прогноза и локальный пересчёт отмечаются отдельно. В настройках видны сохранённое место или координаты. Страну и город можно искать на русском, английском и иврите.
+
 В **Обзоре** появился переход **Батарея сегодня**. В **Оптимизации** выберите текущий месяц. Сначала видны решение, прогноз выработки по дням и график заряда до полуночи. Минимум показывает, сколько может остаться в батарее. Специально разряжать её до этой отметки не требуется. Расход на дом, утренняя продажа и её расчётная выгода показаны отдельно. Месячные сценарии открываются по нажатию.
 
-**Управление по модели** по умолчанию выключено. Для пробного запуска обновите [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) до 4.5.1 и Solar Yield Forecast до 1.22.1 через HACS. Перезапустите Home Assistant и обновите страницу. Сохраните существующие записи интеграций.
+**Управление по модели** по умолчанию выключено. Для пробного запуска обновите [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) до 4.6.0 и Solar Yield Forecast до 1.23.0 через HACS. Перезапустите Home Assistant и обновите страницу. Сохраните существующие записи интеграций.
 
 1. Проверьте в SEM резерв, датчики заряда и экспорта, штатную цель и включите **Контроль экспорта** (Grid Target). Проверьте лимит экспорта и расписание скидки в Solar. Нужен один экземпляр каждой интеграции с общими датчиками, часовым поясом и расписанием.
 2. Администратор может включить тумблер в **Оптимизации** или SEM. При **ON** SEM временно использует дневную цель экспорта по прогнозу. Ноль даёт приоритет заряду от солнца. Настройка ограничивает приоритет экспорта перед зарядом, а физический лимит остаётся в инверторе. Модель не запускает заряд от сети или продажу из батареи. Новые утренние продажи заблокированы до **OFF**, даже на паузе. Уже начавшийся сеанс завершает SEM.
@@ -24,9 +26,11 @@
 
 ### English
 
+Solar checks Open-Meteo hourly, independently of meter updates. Source validation, full download, changed content and local calculation have separate timestamps. Settings show the saved place or coordinates. Search countries and cities in Russian, English or Hebrew.
+
 Open **Battery today** on **Overview** or select the current month in **Optimization**. See the decision, daily solar outlook and charge curve to midnight. The forecast low is an estimate. There is no need to discharge to that point. Expand the breakdown to separate household demand, morning export and the modeled benefit of that sale. Monthly scenarios remain advisory.
 
-**Model control** defaults to **OFF**. Update [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) to 4.5.1 and Solar Yield Forecast to 1.22.1 in HACS. Restart Home Assistant and refresh the page. Keep both entries.
+**Model control** defaults to **OFF**. Update [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) to 4.6.0 and Solar Yield Forecast to 1.23.0 in HACS. Restart Home Assistant and refresh the page. Keep both entries.
 
 1. Verify reserve, SOC, export readings and the normal SEM target. Enable **Grid Target**. Check the Solar export cap and discount hours. Pair one entry of each integration with matching sensors, time zone and schedule.
 2. An administrator can switch **ON** in **Optimization** or SEM. SEM temporarily adjusts the daytime export target. Zero prioritizes solar charging. The inverter retains its physical limit. The model cannot initiate grid charging or battery sales. New morning sales are blocked until **OFF**, even while paused. SEM finishes any existing session.
@@ -36,9 +40,11 @@ Inputs include Open-Meteo, panel geometry, station history, household load, tari
 
 ### עברית
 
+Solar בודק את Open-Meteo מדי שעה ללא תלות בעדכוני המונים. זמני הבדיקה, ההורדה המלאה, שינוי התחזית והחישוב המקומי מוצגים בנפרד. ההגדרות מציגות את המקום השמור או הקואורדינטות. ניתן לחפש מדינה ועיר ברוסית, באנגלית ובעברית.
+
 במסך **סקירה** לחצו על **הסוללה היום** או בחרו בחודש הנוכחי במסך **מיטוב**. תחילה מוצגים ההחלטה, תחזית הייצור לפי יום וגרף הטעינה עד חצות. המינימום הוא תחזית ואין צורך לפרוק את הסוללה עד אליו. בפירוט מוצגות בנפרד צריכת הבית, מכירת הבוקר והתועלת הצפויה ממנה. התרחישים החודשיים מיועדים להשוואה בלבד.
 
-**בקרה לפי המודל** כבויה כברירת מחדל. עדכנו דרך HACS את [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) לגרסה 4.5.1 ואת Solar Yield Forecast לגרסה 1.22.1. הפעילו מחדש את Home Assistant ורעננו את הדף. שמרו את רשומות האינטגרציות הקיימות.
+**בקרה לפי המודל** כבויה כברירת מחדל. עדכנו דרך HACS את [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) לגרסה 4.6.0 ואת Solar Yield Forecast לגרסה 1.23.0. הפעילו מחדש את Home Assistant ורעננו את הדף. שמרו את רשומות האינטגרציות הקיימות.
 
 1. בדקו ב־SEM את הרזרבה, חיישני הטעינה והיצוא ואת היעד הרגיל. הפעילו **Grid Target**. בדקו את מגבלת היצוא ושעות ההנחה ב־Solar. דרושה התקנה אחת מכל אינטגרציה עם אותם חיישנים, אזור זמן ולוח הנחה.
 2. מנהל יכול להפעיל **ON** במסך **מיטוב** או ב־SEM. המערכת מתאימה זמנית את יעד היצוא בשעות היום. אפס נותן עדיפות לטעינה מהשמש. מגבלת הממיר נשמרת. המודל אינו מפעיל טעינה מהרשת או מכירה מהסוללה. מכירות בוקר חדשות חסומות עד **OFF**, גם בהשהיה. SEM מסיים פעולה שכבר החלה.
@@ -90,7 +96,7 @@ Day buttons show forecast generation, including only the remaining hours today. 
 
 ### Управление по модели
 
-Тумблер доступен администраторам в разделе **Оптимизация** текущего года при однозначной привязке к SEM 4.5.1. Панель получает идентификатор переключателя из SEM. Тот же режим доступен в самом SEM. Без совместимой интеграции доступен прогноз. Переключение вкладки, смена дня, обновление страницы и открытие отчёта не включают управление.
+Тумблер доступен администраторам в разделе **Оптимизация** текущего года при однозначной привязке к SEM 4.6.0. Панель получает идентификатор переключателя из SEM. Тот же режим доступен в самом SEM. Без совместимой интеграции доступен прогноз. Переключение вкладки, смена дня, обновление страницы и открытие отчёта не включают управление.
 
 | Что видно | Что делает система |
 |---|---|
@@ -519,7 +525,7 @@ Recorder сохраняет числовые состояния и единиц�
 Сохраняются отдельно:
 
 - **Накануне** — первое успешное обновление со свежей погодой после 20:00 местного времени на следующий день; не обязательно ровно в 20:00.
-  Если обязательные данные пока недоступны или прогноз неполный, после попытки обновления интервал повторов сокращается до 5 минут. Попытки продолжаются до первого сохранённого вечернего прогноза или до полуночи по времени установки. Затем остаются обычные обновления раз в 15 минут. Пропущенный вечерний снимок задним числом не создаётся; после перезапуска HA может потребоваться время на восстановление подключения.
+  [Проверка погоды](docs/live-status.md) выполняется каждый час и отдельно к 20:00. Если снимок не готов, Solar проверит снова через 5 минут до полуночи. При ошибках интервал растёт до часа или дольше по указанию сервиса. Пропущенный вечерний снимок задним числом не создаётся.
 - **Утром** — первый полный прогноз до начала генерации.
 - **Поздний запуск** — первый снимок уже после начала выработки; показывается с отметкой, но исключается из оценки точности.
 

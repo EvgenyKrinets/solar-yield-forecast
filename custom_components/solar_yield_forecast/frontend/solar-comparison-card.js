@@ -941,7 +941,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-22-1';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-23-0';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -985,12 +985,15 @@ function modelDisplay(entity, states, connected, now=Date.now()/1000) {
   const base=legacy?(String(raw??'').trim()?Number(raw):null):d?.base_w;
   const peer=d?.solar, expiry=a.expires_at;
   const compatible=legacy||d?.version===1;
-  const fresh=peer?.version===1&&peer.weather==='fresh'&&Number.isFinite(peer.updated)&&
-    peer.updated<=now&&now-peer.updated<1800;
+  const holding=peer?.weather_contract===2&&peer.weather==='checking'&&now-peer.updated>=3600;
+  const limit=peer?.weather_contract===2?(holding?3630:3600):1800;
+  const fresh=peer?.version===1&&[undefined,1,2].includes(peer.weather_contract)&&
+    (peer.weather==='fresh'||holding)&&Number.isFinite(peer.updated)&&
+    peer.updated<=now&&now-peer.updated<limit;
   const lease=w(a.target_w)&&Number.isFinite(expiry)&&now<expiry&&expiry<=now+1800&&
     Number.isFinite(a.gain)&&a.gain>=0;
   const revision=typeof d?.revision==='string'&&/^[a-f0-9]{32}$/.test(d.revision)?d.revision:null;
-  const verified=!legacy&&compatible&&fresh&&peer.accepted===true&&revision&&d.running===true&&w(base);
+  const verified=!legacy&&compatible&&d?.restore_blocked!==true&&fresh&&peer.accepted===true&&revision&&d.running===true&&w(base);
   const active=on&&a.model_status==='active'&&grid&&lease&&!!(legacy||verified);
   let status=a.model_status,reason=a.reason;
   if(!['restoring','error'].includes(status)){
@@ -1003,16 +1006,17 @@ function modelDisplay(entity, states, connected, now=Date.now()/1000) {
     }else if(!['waiting','paused','active'].includes(status))status='unknown';
   }
   const baseline=compatible&&w(base)?base:null;
-  const usingBase=grid&&d?.running===true&&!['grid_off','forced','write_failed','telemetry'].includes(reason)&&
+  const blocked=d?.restore_blocked===true;
+  const usingBase=grid&&!blocked&&d?.running===true&&!['grid_off','forced','write_failed','telemetry'].includes(reason)&&
     ['paused','off','manual'].includes(a.model_status)&&
     a.target_w==null&&['paused','off','manual'].includes(status);
   const weather=compatible&&peer?.version===1?peer.weather:null;
   const updated=Number.isFinite(peer?.updated)?peer.updated:null;
-  return {on,status,reason,active,legacy,revision,base:baseline,weather,updated,
+  return {on,status,reason,active,legacy,revision,blocked,base:baseline,weather,updated,limit,
     readback:active&&typeof d?.charge_readback==='boolean'?d.charge_readback:null,
     target:active?a.target_w:null, effective:active?a.target_w:usingBase?baseline:null,
     gain:active?a.gain:null, expiry:active?expiry:null,
-    deadline:active?Math.min(expiry,legacy?expiry:updated+1800):null};
+    deadline:active?Math.min(expiry,legacy?expiry:updated+limit):null};
 }
 
 function modelReading(states, id, unit) {
@@ -1032,6 +1036,10 @@ function modelReading(states, id, unit) {
 function modelForecast(state, lang, zone) {
   const words={
     age:['Прогнозу 30 минут или больше','Forecast at least 30 minutes old','גיל התחזית לפחות 30 דקות'],
+    checking:['Проверяем погоду','Checking weather','בדיקת מזג אוויר'],
+    overdue:['Проверка погоды просрочена','Weather check overdue','בדיקת מזג האוויר באיחור'],
+    expired:['Прошло 3 часа без проверки','No successful check for 3 hours','חלפו 3 שעות ללא בדיקה מוצלחת'],
+    cached:['Сохранённый прогноз · последняя проверка','Cached forecast · last check','תחזית שמורה · בדיקה אחרונה'],
     profile:['Неполный или некорректный профиль мощности','Incomplete or invalid power profile','פרופיל הספק חסר או לא תקין'],
     missing:['Нет корректной даты прогноза','Missing or invalid forecast time','זמן תחזית חסר או שגוי'],
     clock:['Дата прогноза в будущем','Forecast timestamp in the future','זמן התחזית בעתיד'],
@@ -1040,7 +1048,11 @@ function modelForecast(state, lang, zone) {
     fresh:['Прогноз актуален','Forecast current','התחזית עדכנית']
   };
   const time=state?.updated,age=Date.now()/1000-time;
-  const code=state?.weather==='fresh'?(age<0?'clock':age>=1800?'age':'fresh'):state?.weather;
+  let code=state?.weather;
+  if((code==='fresh'||code==='checking')&&age>=(state?.limit||1800))code='age';
+  if(code==='age'&&state?.limit>=3600)code='overdue';
+  if(code==='cached'&&age>=10800)code='expired';
+  if(['fresh','cached','checking'].includes(code)&&age<0)code='clock';
   const title=words[code]?.[lang];
   if(typeof title!=='string')return '';
   if(!Number.isFinite(time)||Math.abs(time)>8640000000000)return title;
@@ -1399,7 +1411,7 @@ dialog:dir(rtl){--slide:100%}
     const settings=$('.settings');
     settings.hidden=!this._hass.user?.is_admin;
     this._label(settings,$('.settings span').textContent=this._t('Настройки|Settings|הגדרות'));
-    $('.rail-bottom small').textContent='Solar Yield · v1.22.1';
+    $('.rail-bottom small').textContent='Solar Yield · v1.23.0';
     $('#uiLanguage option').textContent=this._t('Авто|Auto|אוטומטי');
     $('#uiLanguage').value=this._card._languageChoice();
     $('.lang span').textContent=shell.lang.toUpperCase();
@@ -1543,10 +1555,12 @@ dialog:dir(rtl){--slide:100%}
       battery:'Проверьте заряд и резерв|Check charge and reserve|בדקו טעינה ורזרבה',
       telemetry:'Нет свежих показаний|Waiting for readings|ממתינים לנתונים עדכניים',
       tariff:'Проверьте часы скидки|Check discount schedule|בדקו את שעות ההנחה',
+      cached:'Осторожный режим · только базовая цель SEM|Conservative mode · SEM baseline only|מצב שמרני · יעד בסיס של SEM בלבד',
       weather:'Нет свежего прогноза|Waiting for forecast|ממתינים לתחזית עדכנית',
       night:'Ждём солнца|Waiting for sunlight|ממתינים לשמש',
       target:'Проверьте цель экспорта|Check export target|בדקו את יעד היצוא',
       forced:'Идёт принудительный режим|Forced mode running|מצב מאולץ פעיל',
+      restore_unverified:'Лимит зарядки сохранён · точное восстановление не подтверждено|Charge limit unchanged · exact restore unverified|מגבלת הטעינה נשמרה · שחזור מדויק לא אומת',
       write_failed:'Проверьте ошибку SEM|Check SEM error|בדקו שגיאה ב־SEM',
       invalid_plan:'План отклонён|Plan rejected|התוכנית נדחתה'
     };
@@ -1562,6 +1576,8 @@ dialog:dir(rtl){--slide:100%}
       if(state.legacy)return this._t('Цель SEM без сверки плана|SEM target, plan unverified|יעד SEM ללא אימות התוכנית')+' · '+value+' '+this._t('кВт|kW|קילוואט');
       return this._t('План действует|Plan active|התוכנית פעילה')+' · '+value+' '+this._t('кВт|kW|קילוואט');
     }
+    if(state.blocked&&state.status==='paused')return this._t('Пауза|Paused|השהיה')+' · '+this._t(reasons.restore_unverified);
+    if(state.status==='paused'&&state.reason==='cached')return this._t(reasons.cached);
     return this._t(titles[state.status]||'Пауза|Paused|השהיה')+
       (state.status==='paused'?' · '+this._t(Object.hasOwn(reasons,state.reason)?reasons[state.reason]:titles.waiting):'');
   }
@@ -1574,7 +1590,7 @@ dialog:dir(rtl){--slide:100%}
   }
   _modelToken(){
     const state=this._modelState();
-    return JSON.stringify([this._modelId,state?.on,state?.status,state?.reason,state?.target,state?.expiry,state?.base,state?.gain,state?.weather,state?.updated,state?.revision]);
+    return JSON.stringify([this._modelId,state?.on,state?.status,state?.reason,state?.target,state?.expiry,state?.base,state?.gain,state?.weather,state?.updated,state?.revision,state?.blocked]);
   }
   _paintModel(){
     const $=this.$,box=$('#modelControl'),sw=$('#modelSwitch');
@@ -1653,7 +1669,7 @@ dialog:dir(rtl){--slide:100%}
     const active=()=>this._canReport()&&this._balance===pane&&this._hass.user.id===user&&this._config().entry_id===entry;
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.22.1'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.23.0'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');

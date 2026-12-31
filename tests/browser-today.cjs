@@ -69,6 +69,20 @@ async function check(browser,lang,desktop){
     assert.match(await box.innerText(),/7[.,]5/);
     assert.match(await box.innerText(),/₪/);
     await screenshot('today-active');
+    await page.evaluate(()=>publish('active','active',{},{
+      solar:{version:1,weather_contract:2,accepted:true,weather:'fresh',updated:Date.now()/1000-2100}}));
+    assert.equal(await banner.getAttribute('data-mode'),'active');
+    await page.evaluate(()=>publish('active','active',{expires_at:Date.now()/1000+20},{
+      solar:{version:1,weather_contract:2,accepted:true,weather:'checking',updated:Date.now()/1000-3603}}));
+    assert.equal(await banner.getAttribute('data-mode'),'active');
+    assert.match(await box.innerText(),{ru:/Проверяем погоду/,en:/Checking weather/,he:/בדיקת מזג אוויר/}[lang]);
+    await page.evaluate(()=>publish('paused','night',{target_w:null},{restore_blocked:true,running:false}));
+    assert.match(await box.innerText(),{ru:/точное восстановление/,en:/exact restore/,he:/שחזור מדויק/}[lang]);
+    await page.evaluate(()=>publish('paused','cached',{target_w:null},{
+      solar:{version:1,weather_contract:2,accepted:false,weather:'cached',updated:Date.now()/1000-4800}}));
+    assert.match(await box.innerText(),{ru:/Сохранённый прогноз/,en:/Cached forecast/,he:/תחזית שמורה/}[lang]);
+    assert.doesNotMatch(await box.innerText(),/7[.,]5|₪/);
+    await screenshot('today-cached');
     for(const [fields,display] of [[{target_w:'7500'},{}],[{expires_at:1},{}],[{gain:-1},{}],
         [{restored:true},{}],[{},{version:2}],[{},{solar:null}],[{},{revision:null}],
         [{},{solar:{version:1,accepted:true,weather:'fresh',updated:1}}]]){
