@@ -323,23 +323,32 @@ def evaluate(dates, options, inputs, start, quotas, *, sem=None, trace_start=Non
                   carry_pct=winner["days"][0]["end_pct"],
                   load_source=inputs.get("load_profile",{}).get("source","fallback"),
                   permitted=bool(options.get("permitted_kw")), hold=winner["days"][0]["hold"])
-    if not comparisons and sem is None and options.get("permitted_kw",0) and len(dates)>=2:
+    separate = inputs.get("night_policy", False)
+    if not comparisons and sem is None and (options.get("permitted_kw",0) or separate) and len(dates)>=2:
         # This separate offer never authorizes an unbounded discharge. Keep normal
         # opportunity costs unless the model actually runs out of space.
         reference = run(hold=True,pct=pct,high=high)
         today = reference["days"][0]
         g = today["goal"]
         bright = next((d for d in reference["days"] if d["goal"]["last"]>=0), today)
-        lost = min(bright["clip"]*eta,bright["goal"]["release_dc"])
+        # Without an approved export path and measured charge headroom,
+        # assume that every kWh could have been sold. Never infer a sale budget.
+        hardware = inputs.get("hardware") or {}
+        evidence = (options.get("permitted_kw",0), hardware.get("inverter_cap_kw"),
+                    hardware.get("charge_cap_kw"))
+        can_sell = not separate or all(finite(v) and v > 0 for v in evidence)
+        lost = min(bright["clip"]*eta,bright["goal"]["release_dc"]) if can_sell else 0.
         need = max(.01, start-reserve)
         until_light = sum(x[2] for x in dates[0][1][:g["first"]])
-        sale = run(hold=True,pct=pct,high=high,release=dates[0][0]) if g["release_dc"]>0 else reference
+        sale = run(hold=True,pct=pct,high=high,release=dates[0][0]) if can_sell and g["release_dc"]>0 else reference
         gain = sale["net"]-reference["net"]
         output["dispatch"] = dict(
             initial_pct=100*start/size, spill=min(1.,lost/need),
             essential_pct=min(100.,100*(reserve+(g["morning_home_kwh"]+g["buffer_kwh"])/eta+g["risk_dc"])/size),
             morning_dc=min(g["release_dc"],sale["days"][0]["morning_kwh"]/eta) if gain>=threshold else 0.,
             morning_gain=gain, dawn=(inputs.get("start_stamp") or 0)+until_light*3600)
+        if separate:
+            output["dispatch"]["hardware_ready"] = can_sell
     if comparisons:
         output["scenarios"] = {k:{f:v for f,v in r.items() if f!="days"} for k,r in cases.items()}
     return winner["days"], output

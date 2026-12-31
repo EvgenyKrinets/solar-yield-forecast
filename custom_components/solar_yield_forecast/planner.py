@@ -195,7 +195,8 @@ def calculate(now, profiles, options, inputs, prior=None, sem=None):
         key = day.isoformat()
         if key < (options.get("commissioned") or "2000-01-01"):
             break
-        rows = _slots(day, now, profiles.get(key, []), options, profile, require_time=sem is not None)
+        rows = _slots(day, now, profiles.get(key, []), options, profile,
+                      require_time=sem is not None or inputs.get("night_policy", False))
         if not rows:
             break
         rates = rates_at(options, key)
@@ -363,6 +364,7 @@ class DailyPlanner:
     weather_contract = 2
     weather_hold_seconds = 30
     master_contract = 1
+    telemetry_contract = 1
 
     def sem_policy(self, manager):
         from .dispatch import offer
@@ -399,7 +401,8 @@ class DailyPlanner:
     def _advice_state(self, now, options):
         from .balance import _live_soc
         co = self.coordinator
-        return ((co.data or {}).get("weather_revision"), self._signal(now), _live_soc(co,options))
+        return ((co.data or {}).get("weather_revision"), self._signal(now), _live_soc(co,options),
+                getattr(self.sem_manager(),"telemetry_contract",None))
 
     def start(self):
         self._unsubscribe = self.coordinator.async_add_listener(self.check)
@@ -441,7 +444,7 @@ class DailyPlanner:
                 old = self._advice_key
                 age = now.timestamp()-(self._last_advice or 0)
                 if old and age < 900:
-                    stable = signal[:2] == old[:2] and (
+                    stable = signal[:2] == old[:2] and signal[3:] == old[3:] and (
                         signal[2] == old[2] or signal[2] is not None and old[2] is not None
                         and abs(signal[2]-old[2])<2)
                     if stable or age<60:
@@ -560,6 +563,10 @@ class DailyPlanner:
                 return "weather"
             if until <= stamp:
                 return "night"
+            if master and getattr(manager,"telemetry_contract",None)==1:
+                from .dispatch import _dark_at_site
+                if _dark_at_site(co.config,stamp):
+                    return "night"
             options = settings(co.config)
             if master and not options.get("permitted_kw"):
                 return "target"
@@ -585,6 +592,10 @@ class DailyPlanner:
             reserve = reserve_snapshot(co, options)
             options["reserve_pct"] = reserve["reserve_pct"]
             soc = _read_percent(co.hass, soc_id, "sensor.")
+            if master and getattr(manager, "telemetry_contract", None) is not None:
+                from .dispatch import verified_battery
+                if not verified_battery(manager, now, soc, reserve):
+                    return "battery"
             state = co.hass.states.get(soc_id)
             reported = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
             if (reserve["reserve_source"] not in ("sem", "entity") or reserve["reserve_entity"] != reserve_id
@@ -798,7 +809,9 @@ class DailyPlanner:
                 revision = co.data.get("weather_revision")
                 profiles = co.data.get("power_profiles_by_date", {})
                 effective = dict(options, reserve_pct=inputs.get("reserve_pct", options["reserve_pct"]))
-                inputs = dict(inputs, downside=self._signal(now),start_stamp=now.timestamp())
+                contract = getattr(self.sem_manager(), "telemetry_contract", None)
+                inputs = dict(inputs, downside=self._signal(now), start_stamp=now.timestamp(),
+                              night_policy=type(contract) is int and contract == 1)
                 plan = await co.hass.async_add_executor_job(
                     calculate, now, profiles, effective, inputs, self._prior)
                 plan["weather_revision"] = revision
@@ -806,7 +819,8 @@ class DailyPlanner:
                 plan["dispatch_id"] = uuid4().hex
                 profile = inputs.get("load_profile",{})
                 plan["complete_load"] = (profile.get("source")=="meters" and len(profile.get("hours",()))==24
-                                         and all(v is not None for v in profile["hours"]))
+                                         and all(type(v) in (int, float) and math.isfinite(v) and v >= 0
+                                                 for v in profile["hours"]))
                 plan["reserve_source"] = inputs.get("reserve_source", "manual")
                 plan["reserve_entity"] = inputs.get("reserve_entity")
                 plan["reserve_pct"] = effective["reserve_pct"]

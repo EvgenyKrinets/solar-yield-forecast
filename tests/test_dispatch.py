@@ -51,10 +51,17 @@ def test_equal_terminal_energy_opportunity_cost_and_spill():
             compare_cost(.51712,.48,.9,.06,spill=bad)
 
 
-def configure(site,now):
+def configure(site,now,*,paired=False,permit=14,hardware=None):
     m=site.manager
     m.master_contract=m.adaptive_contract=1
     m.weather_contract=2
+    if paired:
+        site.co.config.update(latitude=32.,longitude=35.)
+        m.telemetry_contract=1
+        def telemetry_value(entity, unit, when, age):
+            assert unit in ("%","W") and age==600 and when==site.clock.now.return_value
+            return float(site.co.hass.states[entity].state)
+        m.telemetry_value=telemetry_value
     m.start_time=time(5)
     m.params.update(discharge_power=7000)
     m.tariff_start=time(23,1)
@@ -65,17 +72,150 @@ def configure(site,now):
     for key,value in (("number.charge",12000),("number.export_power_limit",16000),
                       ("sensor.export_power_limit",16000),("switch.export_power_limit","on")):
         site.co.hass.states[key]=SimpleNamespace(state=str(value),attributes={"unit_of_measurement":"W"})
-    site.co.config["balance"].update(permitted_kw=14,eff=90,wear=.06,
+    site.co.config["balance"].update(permitted_kw=permit,eff=90,wear=.06,
         rates={"2026-12-01":dict(night=.508,price=.48),"2027-01-01":dict(night=.5171,price=.48)},
         schedules={"2026-12-01":dict(start=23,start_minute=1,end=6,end_minute=59,carry=True)})
     site.co.data.update(weather_revision="f"*64,weather_status="fresh",weather_checked_at=now.isoformat())
     site.clock.now.return_value=now
+    if hardware is None:
+        hardware=dict(inverter_cap_kw=16,charge_cap_kw=12)
     plan=asyncio.run(site.planner.refresh(dict(today=now.date().isoformat(),reserve_source="sem",
         reserve_entity="number.backup",reserve_pct=20,live_soc=40,
         load_profile=dict(hours=[1.]*24,days=20,source="meters"),
-        hardware=dict(inverter_cap_kw=16,charge_cap_kw=12))))
+        hardware=hardware)))
     assert plan and plan["adaptive"]["dispatch"]
     return plan
+
+
+@pytest.mark.parametrize(("permit","missing","expected"),[
+    (0,None,0),(14,None,14000),(14,"number.charge",14000),(14,"sensor.export_power_limit",0)])
+def test_verified_dark_hours_are_separate_from_export(site,permit,missing,expected):
+    now=datetime(2026,12,31,23,56,tzinfo=TZ)
+    hardware={"inverter_cap_kw":16,"charge_cap_kw":12}
+    if missing:
+        hardware.pop("charge_cap_kw" if missing=="number.charge" else "inverter_cap_kw")
+    plan=configure(site,now,paired=True,permit=permit,hardware=hardware)
+    if missing:
+        del site.co.hass.states[missing]
+    decision=plan["adaptive"]["dispatch"]
+    if missing or not permit:
+        assert decision["spill"]==decision["morning_dc"]==0
+        decision.update(spill=1.,morning_dc=5,morning_gain=10)
+    assert site.planner.sem_plan(site.manager) is None
+    p=site.planner.sem_policy(site.manager)
+    assert p["night_only"] and p["night"] and not p["export"] and p["morning"] is None
+    assert p["permitted_w"]==expected and p["economics"]["purchase"]==.508
+    if missing or not permit:
+        assert p["economics"]["spill"]==0
+    site.clock.now.return_value=now+timedelta(minutes=5)
+    after=site.planner.sem_policy(site.manager)
+    assert after["window"]==p["window"] and after["expires"]==p["expires"]
+    assert after["night_only"] and after["economics"]["purchase"]==.5171
+    site.clock.now.return_value=now+timedelta(minutes=20)
+    assert site.planner.sem_policy(site.manager) is None
+
+
+def test_evening_and_pre_dawn_off_do_not_enable_pid_or_morning(site):
+    now=datetime(2026,12,31,22,59,tzinfo=TZ)
+    configure(site,now,paired=True,permit=0)
+    p=site.planner.sem_policy(site.manager)
+    assert p["night_only"] and not p["night"] and not p["window"] and not p["export"]
+    site.clock.now.return_value=now+timedelta(minutes=2)
+    assert site.planner.sem_policy(site.manager)["night"]
+    now=datetime(2027,1,1,5,0,tzinfo=TZ)
+    plan=configure(site,now,paired=True,permit=0)
+    site.manager.tariff_end=time(4,59)
+    site.co.config["balance"]["schedules"]["2026-12-01"]["end"]=4
+    plan["adaptive"]["dispatch"].update(morning_dc=5,morning_gain=10,dawn=now.timestamp()+3600)
+    p=site.planner.sem_policy(site.manager)
+    assert p["night_only"] and not p["night"] and not p["window"]
+    assert not p["export"] and p["morning"] is None
+
+
+@pytest.mark.parametrize("permit",[0,14])
+def test_clouds_and_unknown_location_are_not_evidence_of_night(site,permit):
+    now=datetime(2026,12,31,12,10,tzinfo=TZ)
+    for point in site.points:
+        point["power_w"]=0
+    configure(site,now,paired=True,permit=permit)
+    assert site.planner.sem_policy(site.manager) is None
+    now=now.replace(hour=23)
+    configure(site,now,paired=True,permit=permit)
+    assert site.planner.sem_policy(site.manager)["night_only"]
+    for missing in (None,"unknown",float("nan"),91):
+        site.co.config["latitude"]=missing
+        assert site.planner.sem_policy(site.manager) is None
+
+
+def test_dark_policy_requires_real_prices_compatible_peer_and_verified_soc_and_reserve(site):
+    now=datetime(2026,12,31,23,5,tzinfo=TZ)
+    plan=configure(site,now,paired=True,permit=0)
+    # The template reserve has no last_reported timestamp. SEM verifies the physical source.
+    original=site.manager.telemetry_value
+    for key in ("sensor.level","number.backup"):
+        def unavailable(entity,*args):
+            if entity==key:
+                raise ValueError("stale")
+            return original(entity,*args)
+        site.manager.telemetry_value=unavailable
+        assert site.planner.sem_policy(site.manager) is None
+        site.manager.telemetry_value=lambda entity,*args:original(entity,*args)+int(key==entity)
+        assert site.planner.sem_policy(site.manager) is None
+    site.manager.telemetry_value=original
+    for version in (None,True,2,"1"):
+        site.manager.telemetry_contract=version
+        assert site.planner.sem_policy(site.manager) is None
+    site.manager.telemetry_contract=1
+    for obj,key,bad in [(plan,"complete_load",False),(plan,"reserve_source","manual"),
+                        (site.co.data,"weather_status","stale"),(site.co.data,"weather_revision","old"),
+                        (site.co.data,"weather_checked_at",(now-timedelta(hours=1)).isoformat())]:
+        old=obj[key]
+        obj[key]=bad
+        assert site.planner.sem_policy(site.manager) is None
+        obj[key]=old
+    prices=site.co.config["balance"]["rates"]["2026-12-01"]
+    prices.pop("price")
+    assert site.planner.sem_policy(site.manager) is None
+    prices.update(price=.48,night=float("nan"))
+    assert site.planner.sem_policy(site.manager) is None
+
+
+def test_daytime_and_authorized_morning_still_require_verified_limits(site):
+    now=datetime(2026,12,31,12,5,tzinfo=TZ)
+    configure(site,now,paired=True,permit=0)
+    assert site.planner.sem_policy(site.manager) is None
+    configure(site,now,paired=True)
+    p=site.planner.sem_policy(site.manager)
+    assert p["export"] and not p.get("night_only") and p["morning"] is None
+    site.co.hass.states["number.charge"].state="unavailable"
+    assert site.planner.sem_policy(site.manager) is None
+    now=now.replace(hour=5,minute=0)
+    plan=configure(site,now,paired=True)
+    site.manager.tariff_end=time(4,59)
+    site.co.config["balance"]["schedules"]["2026-12-01"]["end"]=4
+    plan["adaptive"]["dispatch"].update(morning_dc=2,morning_gain=1,dawn=now.timestamp()+3600)
+    p=site.planner.sem_policy(site.manager)
+    assert p["morning"]["energy_dc"]==2 and not p["export"] and not p.get("night_only")
+    site.co.hass.states["number.charge"].state="unavailable"
+    p=site.planner.sem_policy(site.manager)
+    assert p["night_only"] and not p["export"] and p["morning"] is None
+
+
+def test_dark_site_rejects_bright_profile_and_stale_clipping_evidence(site):
+    now=datetime(2026,12,31,23,15,tzinfo=TZ)
+    plan=configure(site,now,paired=True)
+    plan["adaptive"]["dispatch"].update(spill=.8)
+    assert site.planner.sem_policy(site.manager)["economics"]["spill"]==.8
+    original=site.manager.telemetry_value
+    def stale(entity,unit,*args):
+        if unit=="W":
+            raise ValueError("Stale measured cap")
+        return original(entity,unit,*args)
+    site.manager.telemetry_value=stale
+    assert site.planner.sem_policy(site.manager)["economics"]["spill"]==0.
+    site.points[93]["power_w"]=5000
+    assert site.planner.sem_policy(site.manager) is None
+    assert site.planner.control_reason=="night"
 
 
 def test_year_change_new_price_same_window_and_independent_expiry(site):

@@ -19,7 +19,7 @@ from .tariff_watch import TariffWatch
 PLATFORMS = ["sensor", "button"]
 FRONTEND_URL = f"/api/{DOMAIN}/solar-comparison-card.js"
 PANEL_URL = "solar-yield-forecast"
-PANEL_TAG = "solar-yield-forecast-panel-v1-25-0"
+PANEL_TAG = "solar-yield-forecast-panel-v1-25-1"
 
 
 

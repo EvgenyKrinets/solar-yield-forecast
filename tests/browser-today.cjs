@@ -12,6 +12,7 @@ async function check(browser,lang,desktop){
     };
     await panel.evaluate(host=>{
       const api=host.hass.callApi, id='switch.test_control', calls=window.calls=[];
+      window.currentRequests=0;
       const data={version:1,model_entity_id:id,soc:'sensor.level',reserve:'number.backup',export:'sensor.export_power',
         cap_kw:16,iec_reference_kw:15,permitted_kw:14,
         cost:{purchase:.5171,missed:.53333,wear:.06,battery:.59333,revision:'f'.repeat(32),
@@ -45,6 +46,7 @@ async function check(browser,lang,desktop){
             }
             if(method!=='GET')throw Error('Unexpected write');
             if(url.endsWith('/today'))return data;
+            if(url.endsWith('/current'))window.currentRequests++;
             const report=await api(method,url);
             return url.endsWith('/current')?{...report,model_entity_id:id,model_enabled:true,daily_plan:null}:report;
           }};
@@ -88,6 +90,38 @@ async function check(browser,lang,desktop){
       dispatch:{schema:1,paired:true,owner:'solar',window:'night',revision:'e'.repeat(32),
         policy:'verified',expires:Date.now()/1000+600,night:true,grid:false}}));
     assert.doesNotMatch(await banner.innerText(),/0[.,]59333/);
+    const decision=(reason,patch={})=>page.evaluate(([reason,patch])=>publish('paused',reason,{},{grid:false,
+      dispatch:{schema:1,paired:true,owner:'solar',window:null,revision:'f'.repeat(32),
+        policy:'verified',expires:Date.now()/1000+600,night:true,grid:false,night_window:'night',
+        night_verified:true,night_until:Date.now()/1000+90,...patch}}),[reason,patch]);
+    await decision('night',{expires:null});
+    assert.equal(await banner.getAttribute('data-mode'),'night');
+    assert.match(await banner.innerText(),{ru:/Дневной экспорт ждёт солнца/,en:/Daytime export awaits sunlight/,he:/יצוא בשעות היום ממתין לשמש/}[lang]);
+    assert.doesNotMatch(await banner.innerText(),/Пауза|Paused|השהיה/);
+    assert.match(await banner.innerText(),/0[.,]59333/);
+    await decision('night',{night_window:null,night:false});
+    assert.match(await banner.innerText(),{ru:/Вне часов скидки/,en:/Outside discount hours/,he:/מחוץ לשעות ההנחה/}[lang]);
+    assert.doesNotMatch(await banner.innerText(),/0[.,]59333/);
+    await decision('night',{night:false});
+    assert.match(await banner.innerText(),{ru:/без сохранения заряда/,en:/without hold/,he:/ללא שמירת טעינה/}[lang]);
+    await panel.evaluate(host=>{host.hass={...host.hass,connected:false}});
+    assert.equal(await banner.getAttribute('data-mode'),'unknown');
+    assert.doesNotMatch(await banner.innerText(),/0[.,]59333/);
+    await panel.evaluate(host=>{host.hass={...host.hass,connected:true}});
+    const now=await page.evaluate(()=>Date.now());
+    await decision('night',{night_until:now/1000+0.4});
+    assert.equal(await banner.getAttribute('data-mode'),'night');
+    await page.clock.setFixedTime(new Date(now+500));
+    await box.locator('[data-mode=paused]').waitFor({timeout:3000});
+    assert.doesNotMatch(await banner.innerText(),/0[.,]59333/);
+    await decision('telemetry',{telemetry_issue:'bms_charge',telemetry_problem:'stale',telemetry_age:541,telemetry_limit:90});
+    assert.match(await banner.innerText(),/541.*90/);
+    assert.match(await banner.innerText(),{ru:/Ждём опрос BMS/,en:/Waiting for a BMS reading/,he:/ממתינים לקריאת BMS/}[lang]);
+    assert.doesNotMatch(await banner.innerText(),/0[.,]59333/);
+    assert.ok(await box.evaluate(el=>[el,...el.querySelectorAll('section')].every(n=>n.clientWidth+1>=n.scrollWidth)));
+    await decision('telemetry',{telemetry_issue:'reserve',telemetry_problem:'startup',telemetry_age:null,telemetry_limit:null});
+    assert.match(await banner.innerText(),{ru:/первый опрос/,en:/first poll/,he:/לקריאה ראשונה/}[lang]);
+    assert.doesNotMatch(await banner.innerText(),/BMS|541|NaN|undefined|null/);
     await page.evaluate(()=>publish());
     assert.equal(await banner.getAttribute('data-mode'),'active');
     assert.match(await box.innerText(),/7[.,]5/);
@@ -144,6 +178,15 @@ async function check(browser,lang,desktop){
     assert.ok(await frame.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await frame.locator('#semPlan').evaluate(el=>el.scrollIntoView());
     await screenshot('monthly');
+    const stale={telemetry_issue:'bms_discharge',telemetry_problem:'stale',telemetry_limit:90};
+    await decision('telemetry',{...stale,telemetry_age:541});
+    const caption=panel.locator('#modelStatus');
+    assert.match(await caption.textContent(),/BMS.*541.*90/);
+    const requests=await page.evaluate(()=>window.currentRequests);
+    await decision('telemetry',{...stale,telemetry_age:542});
+    assert.match(await caption.textContent(),/BMS.*542.*90/);
+    assert.equal(await page.evaluate(()=>window.currentRequests),requests);
+    assert.ok(await panel.locator('#modelControl').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await page.evaluate(()=>{
       window.adminCalls=[];
       window.publish('paused','waiting',{},{dispatch:{schema:1,paired:true,owner:'solar'}});
