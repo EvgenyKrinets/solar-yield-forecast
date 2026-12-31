@@ -8,8 +8,8 @@ const origin = 'https://solar.test';
 const date = '2026-10-24';
 
 // Serve the release files unchanged. No Home Assistant server, credentials or network.
-async function mount(browser, language, landscape, run, { dailyPlan = false } = {}) {
-  const device = devices[landscape ? 'iPhone 14 landscape' : 'iPhone 14'];
+async function mount(browser, language, landscape, run, { dailyPlan = false, desktop = false } = {}) {
+  const device = desktop ? {viewport:{width:1440,height:960}} : devices[landscape ? 'iPhone 14 landscape' : 'iPhone 14'];
   const context = await browser.newContext({
     ...device, locale: { ru: 'ru-RU', en: 'en-US', he: 'he-IL' }[language],
     timezoneId: 'Asia/Jerusalem',

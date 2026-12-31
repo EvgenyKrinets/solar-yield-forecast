@@ -545,8 +545,10 @@ test('SEM opt-in · admin, explicit user action, real entity ID, live plan and p
       const key='switch.custom_sem';
       const call=host.hass.callApi;
       window.setSem=(state,status,reason)=>{
-        const entity={state,attributes:{sem_model_control:true,model_status:status,reason,target_w:7500,expires_at:Date.now()/1000+900}};
-        host.hass={...host.hass,states:{...host.hass.states,[key]:entity}};
+        const entity={state,attributes:{sem_model_control:true,model_status:status,reason,target_w:7500,gain:0.7,expires_at:Date.now()/1000+900,
+          display:{version:1,revision:'a'.repeat(32),base_w:15100,running:true,grid:true,
+            solar:{version:1,accepted:status==='active',weather:'fresh',updated:Date.now()/1000-10}}}};
+        host.hass={...host.hass,states:{...host.hass.states,'switch.sem_grid_target':{state:'on'},[key]:entity}};
       };
       host.hass={...host.hass,callService:async (...args)=>{
         window.modelCalls.push(args);
@@ -557,6 +559,7 @@ test('SEM opt-in · admin, explicit user action, real entity ID, live plan and p
         if(!r.daily_plan)return r;
         const state=host.hass.states[key],enabled=state.state==='on',plan=structuredClone(r.daily_plan);
         plan.control=enabled;
+        plan.revision=window.revision||"a".repeat(32);
         for(const x of plan.days)x.baseline_w=15100;
         return {...r,model_entity_id:key,model_enabled:enabled,daily_plan:enabled&&state.attributes.model_status!=='active'?null:plan};
       }};
@@ -586,6 +589,14 @@ test('SEM opt-in · admin, explicit user action, real entity ID, live plan and p
     assert.equal(await sw.innerText(),'ON');
     assert.match(await panel.locator('#modelStatus').innerText(),/7,5/);
     await fits(frame.locator('html'));
+    await page.evaluate(()=>window.setSem('on','paused','weather'));
+    assert.match(await panel.locator('#modelStatus').innerText(),/Пауза.*прогноз/);
+    // Only the pause reason changes. No polling or timer advancement.
+    await page.evaluate(()=>window.setSem('on','paused','battery'));
+    assert.match(await panel.locator('#modelStatus').innerText(),/Пауза.*резерв/);
+    await page.evaluate(()=>{window.revision="b".repeat(32);window.setSem('on','active','active')});
+    await daily.getByText(/Активного плана нет/).waitFor();
+    assert.equal(await daily.locator('tbody tr').count(),0);
     await page.evaluate(()=>window.setSem('on','paused','night'));
     await daily.getByText(/Активного плана нет/).waitFor();
     assert.match(await panel.locator('#modelStatus').innerText(),/Пауза.*солнца/);

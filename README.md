@@ -1,16 +1,20 @@
 # Solar Yield Forecast
 
+[Сегодня и управление по модели · Today and Model Control · היום ובקרה לפי מודל](docs/live-status.md)
+
 Прогноз выработки солнечной электростанции для Home Assistant. Учитывает местоположение, геометрию и мощность панелей, погоду и доступную историю выработки.
 
 ![Solar Yield Forecast](assets/solar-yield-forecast-hero.webp)
 
-## Solar Yield Forecast 1.21.0
+## Solar Yield Forecast 1.22.0
+
+[Что нового · Release notes · מה חדש](RELEASE_NOTES.md)
 
 ### Русский
 
 В **Обзоре** появился переход **Батарея сегодня**. В **Оптимизации** выберите текущий месяц. Сначала видны решение, прогноз выработки по дням и график заряда до полуночи. Минимум показывает, сколько может остаться в батарее. Специально разряжать её до этой отметки не требуется. Расход на дом, утренняя продажа и её расчётная выгода показаны отдельно. Месячные сценарии открываются по нажатию.
 
-**Управление по модели** по умолчанию выключено. Для пробного запуска обновите [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) до 4.4.0 и Solar Yield Forecast до 1.21.0 через HACS. Перезапустите Home Assistant и обновите страницу. Сохраните существующие записи интеграций.
+**Управление по модели** по умолчанию выключено. Для пробного запуска обновите [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) до 4.5.0 и Solar Yield Forecast до 1.22.0 через HACS. Перезапустите Home Assistant и обновите страницу. Сохраните существующие записи интеграций.
 
 1. Проверьте в SEM резерв, датчики заряда и экспорта, штатную цель и включите **Контроль экспорта** (Grid Target). Проверьте лимит экспорта и расписание скидки в Solar. Нужен один экземпляр каждой интеграции с общими датчиками, часовым поясом и расписанием.
 2. Администратор может включить тумблер в **Оптимизации** или SEM. При **ON** SEM временно использует дневную цель экспорта по прогнозу. Ноль даёт приоритет заряду от солнца. Настройка ограничивает приоритет экспорта перед зарядом, а физический лимит остаётся в инверторе. Модель не запускает заряд от сети или продажу из батареи. Новые утренние продажи заблокированы до **OFF**, даже на паузе. Уже начавшийся сеанс завершает SEM.
@@ -22,7 +26,7 @@
 
 Open **Battery today** on **Overview** or select the current month in **Optimization**. See the decision, daily solar outlook and charge curve to midnight. The forecast low is an estimate. There is no need to discharge to that point. Expand the breakdown to separate household demand, morning export and the modeled benefit of that sale. Monthly scenarios remain advisory.
 
-**Model control** defaults to **OFF**. Update [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) to 4.4.0 and Solar Yield Forecast to 1.21.0 in HACS. Restart Home Assistant and refresh the page. Keep both entries.
+**Model control** defaults to **OFF**. Update [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) to 4.5.0 and Solar Yield Forecast to 1.22.0 in HACS. Restart Home Assistant and refresh the page. Keep both entries.
 
 1. Verify reserve, SOC, export readings and the normal SEM target. Enable **Grid Target**. Check the Solar export cap and discount hours. Pair one entry of each integration with matching sensors, time zone and schedule.
 2. An administrator can switch **ON** in **Optimization** or SEM. SEM temporarily adjusts the daytime export target. Zero prioritizes solar charging. The inverter retains its physical limit. The model cannot initiate grid charging or battery sales. New morning sales are blocked until **OFF**, even while paused. SEM finishes any existing session.
@@ -34,7 +38,7 @@ Inputs include Open-Meteo, panel geometry, station history, household load, tari
 
 במסך **סקירה** לחצו על **הסוללה היום** או בחרו בחודש הנוכחי במסך **מיטוב**. תחילה מוצגים ההחלטה, תחזית הייצור לפי יום וגרף הטעינה עד חצות. המינימום הוא תחזית ואין צורך לפרוק את הסוללה עד אליו. בפירוט מוצגות בנפרד צריכת הבית, מכירת הבוקר והתועלת הצפויה ממנה. התרחישים החודשיים מיועדים להשוואה בלבד.
 
-**בקרה לפי המודל** כבויה כברירת מחדל. עדכנו דרך HACS את [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) לגרסה 4.4.0 ואת Solar Yield Forecast לגרסה 1.21.0. הפעילו מחדש את Home Assistant ורעננו את הדף. שמרו את רשומות האינטגרציות הקיימות.
+**בקרה לפי המודל** כבויה כברירת מחדל. עדכנו דרך HACS את [Sungrow Energy Manager](https://github.com/EvgenyKrinets/sungrow-grid-pid) לגרסה 4.5.0 ואת Solar Yield Forecast לגרסה 1.22.0. הפעילו מחדש את Home Assistant ורעננו את הדף. שמרו את רשומות האינטגרציות הקיימות.
 
 1. בדקו ב־SEM את הרזרבה, חיישני הטעינה והיצוא ואת היעד הרגיל. הפעילו **Grid Target**. בדקו את מגבלת היצוא ושעות ההנחה ב־Solar. דרושה התקנה אחת מכל אינטגרציה עם אותם חיישנים, אזור זמן ולוח הנחה.
 2. מנהל יכול להפעיל **ON** במסך **מיטוב** או ב־SEM. המערכת מתאימה זמנית את יעד היצוא בשעות היום. אפס נותן עדיפות לטעינה מהשמש. מגבלת הממיר נשמרת. המודל אינו מפעיל טעינה מהרשת או מכירה מהסוללה. מכירות בוקר חדשות חסומות עד **OFF**, גם בהשהיה. SEM מסיים פעולה שכבר החלה.
@@ -86,7 +90,7 @@ Day buttons show forecast generation, including only the remaining hours today. 
 
 ### Управление по модели
 
-Тумблер доступен администраторам в разделе **Оптимизация** текущего года при однозначной привязке к SEM 4.4.0. Панель получает идентификатор переключателя из SEM. Тот же режим доступен в самом SEM. Без совместимой интеграции доступен прогноз. Переключение вкладки, смена дня, обновление страницы и открытие отчёта не включают управление.
+Тумблер доступен администраторам в разделе **Оптимизация** текущего года при однозначной привязке к SEM 4.5.0. Панель получает идентификатор переключателя из SEM. Тот же режим доступен в самом SEM. Без совместимой интеграции доступен прогноз. Переключение вкладки, смена дня, обновление страницы и открытие отчёта не включают управление.
 
 | Что видно | Что делает система |
 |---|---|
@@ -613,7 +617,7 @@ smooth: true
 
 **Оптимизация** автоматически сравнивает 14 вариантов с учётом износа. Семь стратегий проверяются с утренней продажей и без неё. Модель сама сравнивает режимы зарядки и утренней продажи, поэтому отдельные переключатели больше не нужны. **Проверить в модели** применяет рекомендацию только к выбранному месяцу. **Сбросить выбор** возвращает исходный сценарий этого месяца. Обновление отчёта или смена года очищает все временные выборы. Показания, настройки SEM и режим инвертора сохраняются.
 
-**Sungrow Energy Manager 4.3.0.** Подсказки показывают приближённые ручные настройки. При лимите 15 кВт и приоритете экспорта 50% модель сначала покрывает потребление дома, затем направляет до 7,5 кВт в сеть и остаток на зарядку. Процент относится к мощности экспорта, а SOC показывает заряд батареи. Для 75% требуется 11,25 кВт, между соседними значениями SEM 11,2 и 11,3 кВт при шаге 100 Вт. Доступная мощность может быть ниже. Цель SEM не ограничивает выдачу жёстко. «Ночной тариф» блокирует разряд, для зарядки от сети нужно отдельное расписание. Фиксированный утренний разряд SEM не воспроизводит расчёт по прогнозу.
+**Месячная симуляция SEM.** Параметры описывают расчётный сценарий. При лимите 15 кВт и приоритете экспорта 50% модель сначала покрывает потребление дома, затем направляет до 7,5 кВт в сеть и остаток на зарядку. Процент относится к мощности экспорта, а SOC показывает заряд батареи. Для 75% требуется 11,25 кВт, между соседними значениями SEM 11,2 и 11,3 кВт при шаге 100 Вт. Доступная мощность может быть ниже. Цель SEM не ограничивает выдачу жёстко. «Ночной тариф» блокирует разряд, для зарядки от сети нужно отдельное расписание. Фиксированный утренний разряд SEM не воспроизводит расчёт по прогнозу.
 
 ### English
 
@@ -625,7 +629,7 @@ Forecast and reports now share a menu, chart styling and light and dark themes. 
 
 **Optimization** ranks 14 scenarios after battery wear. It evaluates seven strategies both with and without morning export. Separate surplus charging and morning export switches have been removed. **Simulate this mode** applies the recommendation to the selected month only. **Reset selection** restores that month’s baseline. Refreshing the report or changing the year clears all temporary choices. Meter readings, SEM settings and inverter operation stay unchanged.
 
-**Sungrow Energy Manager 4.3.0.** Manual settings are approximate. With a 15 kW limit, 50% export priority allocates up to 7.5 kW to export before battery charging. The percentage refers to export power. Battery SOC is separate. At 75%, 11.25 kW falls between the 11.2 and 11.3 kW settings because SEM uses 100 W steps. Available power may be lower. An SEM target does not enforce a hard export cap. Night Tariff blocks discharge. Grid charging needs a separate schedule. Fixed morning discharge in SEM cannot reproduce the forecast-based plan.
+**Monthly SEM simulation.** Parameters describe a modeled scenario. With a 15 kW limit, 50% export priority allocates up to 7.5 kW to export before battery charging. The percentage refers to export power. Battery SOC is separate. At 75%, 11.25 kW falls between the 11.2 and 11.3 kW settings because SEM uses 100 W steps. Available power may be lower. An SEM target does not enforce a hard export cap. Night Tariff blocks discharge. Grid charging needs a separate schedule. Fixed morning discharge in SEM cannot reproduce the forecast-based plan.
 
 ### עברית
 
@@ -637,7 +641,7 @@ Forecast and reports now share a menu, chart styling and light and dark themes. 
 
 במסך **מיטוב** המודל מדרג אוטומטית 14 תרחישים לאחר ניכוי הבלאי. שבע אסטרטגיות נבדקות עם מכירה בבוקר ובלעדיה. המתגים הנפרדים לטעינה מעודפים ולמכירה בבוקר הוסרו. **בדיקה במודל** מחילה את ההמלצה על החודש הנבחר בלבד. **איפוס הבחירה** מחזיר את תרחיש הבסיס של אותו חודש. רענון הדוח או החלפת השנה מוחקים את כל הבחירות הזמניות. קריאות המונים, הגדרות SEM ופעולת הממיר נשארות ללא שינוי.
 
-**Sungrow Energy Manager 4.3.0.** ההגדרות הידניות המוצעות הן בקירוב. במגבלת יצוא של 15 קילוואט, עדיפות של 50% מקצה עד 7.5 קילוואט ליצוא לפני טעינת הסוללה. האחוז מתייחס להספק היצוא. מצב טעינת הסוללה (SOC) הוא מדד נפרד. בעדיפות של 75% מתקבלים 11.25 קילוואט, בין 11.2 ל־11.3 קילוואט משום שההגדרה ב־SEM משתנה במדרגות של 100 ואט. ההספק הזמין עשוי להיות נמוך יותר. יעד SEM אינו אוכף תקרת יצוא קשיחה. תעריף לילה מונע פריקה. טעינה מהרשת דורשת תזמון נפרד. פריקת בוקר קבועה ב־SEM אינה משחזרת את התכנון לפי התחזית.
+**הדמיה חודשית של SEM.** הערכים מתארים תרחיש מחושב. במגבלת יצוא של 15 קילוואט, עדיפות של 50% מקצה עד 7.5 קילוואט ליצוא לפני טעינת הסוללה. האחוז מתייחס להספק היצוא. מצב טעינת הסוללה (SOC) הוא מדד נפרד. בעדיפות של 75% מתקבלים 11.25 קילוואט, בין 11.2 ל־11.3 קילוואט משום שההגדרה ב־SEM משתנה במדרגות של 100 ואט. ההספק הזמין עשוי להיות נמוך יותר. יעד SEM אינו אוכף תקרת יצוא קשיחה. תעריף לילה מונע פריקה. טעינה מהרשת דורשת תזמון נפרד. פריקת בוקר קבועה ב־SEM אינה משחזרת את התכנון לפי התחזית.
 
 ## Solar Yield Forecast 1.18.0
 
