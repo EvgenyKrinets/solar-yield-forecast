@@ -941,7 +941,7 @@ class SolarComparisonCompactCard extends SolarComparisonCard {
 }
 if(!customElements.get('solar-comparison-compact')) customElements.define('solar-comparison-compact', SolarComparisonCompactCard);
 
-const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-22-0';
+const SOLAR_PANEL_TAG='solar-yield-forecast-panel-v1-22-1';
 const SOLAR_MANAGED_DASHBOARD='solar-yield-forecast-dashboard';
 
 function solarPanelCardConfig(config={}) {
@@ -1399,7 +1399,7 @@ dialog:dir(rtl){--slide:100%}
     const settings=$('.settings');
     settings.hidden=!this._hass.user?.is_admin;
     this._label(settings,$('.settings span').textContent=this._t('Настройки|Settings|הגדרות'));
-    $('.rail-bottom small').textContent='Solar Yield · v1.22.0';
+    $('.rail-bottom small').textContent='Solar Yield · v1.22.1';
     $('#uiLanguage option').textContent=this._t('Авто|Auto|אוטומטי');
     $('#uiLanguage').value=this._card._languageChoice();
     $('.lang span').textContent=shell.lang.toUpperCase();
@@ -1653,7 +1653,7 @@ dialog:dir(rtl){--slide:100%}
     const active=()=>this._canReport()&&this._balance===pane&&this._hass.user.id===user&&this._config().entry_id===entry;
     try{
       const [res,data]=await Promise.all([
-        fetch('/api/solar_yield_forecast/balance.html?v=1.22.0'),
+        fetch('/api/solar_yield_forecast/balance.html?v=1.22.1'),
         this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(this._config().entry_id)+'/'+year)
       ]);
       if(!res.ok)throw Error('Balance template unavailable');
@@ -1699,6 +1699,22 @@ dialog:dir(rtl){--slide:100%}
         this._billsPort=port1;
         port1.onmessage=async({data:request})=>{
           if(!active()||!pane.contains(frame))return;
+          if(request?.paybackYear!==undefined){
+            const y=request.paybackYear,start=data.options.commissioned;
+            const first=Number(start?.slice(0,4));
+            const last=Math.max(now+1,first+Number(!start?.endsWith('-01-01')));
+            if(!Number.isInteger(y)||!first||y<Math.max(2000,first)||y>Math.min(2100,last))return;
+            try{
+              const r=await this._hass.callApi('GET','solar_yield_forecast/balance/'+encodeURIComponent(entry)+'/'+y);
+              // Send only the inputs for this comparison across the existing admin port.
+              const fields=['year','today','rates','targets','grid','pv','forecast','profiles','climate','seasons',
+                'day_offsets','offset','clocks','timeline','tariff_windows','load_profiles','load_profile',
+                'reserve_pct','reserve_source'];
+              const report=Object.fromEntries(fields.map(k=>[k,r[k]]));
+              if(active()&&pane.contains(frame))port1.postMessage({paybackYear:y,report});
+            }catch{if(active())port1.postMessage({paybackYear:y,report:null});}
+            return;
+          }
           const year=request.year;
           if(Number.isInteger(year)&&year>=2000&&year<=now){
             try{

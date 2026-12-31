@@ -502,9 +502,13 @@ const fs=require('node:fs');
    }
    if(i===5)assert.match(await frame.locator("main").innerText(),/износа батареи за разряд 10/);
    if(i===6){
+     await frame.locator('#paybackReport[data-year="2026"]').waitFor();
      await frame.getByRole('button',{name:'Батарея',exact:true}).last().click();
      assert.match(await frame.locator('main').innerText(),/Лучшая из проверенных/);
-     assert.match(await frame.locator('main').innerText(),/0 \/ 12/);
+     // Sep–Nov are the only closed operating months. December remains modeled.
+     assert.match(await frame.locator('main').innerText(),/0 \/ 3/);
+     assert.match(await frame.locator('main').innerText(),/2026 \(4\/12\)/);
+     assert.match(await frame.locator('main').innerText(),/2027 \(12\/12\)/);
      assert.doesNotMatch(await frame.locator('main').innerText(),/NaN|undefined|Infinity/);
    }
    if(i===0){

@@ -43,6 +43,7 @@ node --test tests/test_card.cjs
 node tests/browser.cjs
 node --test tests/browser-webkit.cjs
 node tests/browser-today.cjs
+node tests/browser-payback.cjs
 python tests/compare_sem.py ../sungrow-grid-pid
 
 # Sungrow Energy Manager
